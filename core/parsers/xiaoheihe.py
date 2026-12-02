@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 from ..config import PluginConfig
 from ..data import MediaContent, Platform, SendGroup, TextContent, VideoContent
-from ..document import HeadingBlock, ImageBlock, ParagraphBlock, RichDocument, TextInline
+from ..document import HeadingBlock, ImageBlock, LinkInline, ParagraphBlock, RichDocument, TextInline
 from ..download import Downloader
 from ..exception import ParseException
 from .base import BaseParser, handle
@@ -183,7 +183,10 @@ class XiaoheiheParser(BaseParser):
         for kind, value in paragraphs:
             if kind == "image":
                 segments.append((kind, value))
-            elif segments and segments[-1][0] == "text":
+                continue
+            if kind == "video":
+                value = f"视频：https://www.bilibili.com/video/{value}"
+            if segments and segments[-1][0] == "text":
                 segments[-1] = ("text", segments[-1][1] + "\n\n" + value)
             else:
                 segments.append(("text", value))
@@ -212,6 +215,10 @@ class XiaoheiheParser(BaseParser):
                 document.blocks.append(ImageBlock(images[value]))
             elif kind == "heading":
                 document.blocks.append(HeadingBlock(3, [TextInline(value)]))
+            elif kind == "video":
+                document.blocks.append(
+                    ParagraphBlock([LinkInline(f"B站视频 {value}", f"https://www.bilibili.com/video/{value}")])
+                )
             else:
                 document.blocks.append(ParagraphBlock([TextInline(value)]))
 
@@ -911,7 +918,7 @@ class XiaoheiheParser(BaseParser):
     ) -> list[tuple[str, str]]:
         """解析正文，返回保持原文顺序的段落列表。
 
-        每项为 ("heading", 小标题)、("text", 段落) 或 ("image", 图片URL)。
+        每项为 ("heading", 小标题)、("text", 段落)、("image", 图片URL) 或 ("video", 内嵌 B站视频的 BV 号)。
         """
         raw_text = link.get("text")
         if not isinstance(raw_text, str) or not raw_text.strip():
@@ -993,9 +1000,7 @@ class XiaoheiheParser(BaseParser):
                 flush_inline()
                 matched = re.search(r"bvid=(BV[0-9A-Za-z]{10})", str(child.get("src") or ""))
                 if matched:
-                    segments.append(
-                        ("text", f"视频：https://www.bilibili.com/video/{matched.group(1)}")
-                    )
+                    segments.append(("video", matched.group(1)))
             elif name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
                 flush_inline()
                 heading = self._clean_text(child.get_text(" "))

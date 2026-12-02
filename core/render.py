@@ -11,13 +11,13 @@ from typing import ClassVar, ParamSpec, TypeVar
 import aiofiles
 from apilmoji import Apilmoji, EmojiCDNSource
 from apilmoji.core import get_font_height
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from astrbot.api import logger
 
 from .config import PluginConfig
 from .data import GraphicsContent, ParseResult, TextContent
-from .document import DividerBlock, HeadingBlock, ImageBlock, block_text, iter_delivery_blocks
+from .document import DividerBlock, HeadingBlock, ImageBlock, LinkInline, ParagraphBlock, block_text, iter_delivery_blocks
 
 # 定义类型变量
 P = ParamSpec("P")
@@ -109,16 +109,18 @@ class FontSet:
     """字体集数据类"""
 
     _FONT_SIZES = (
-        ("name", 28),
-        ("title", 30),
-        ("text", 24),
-        ("extra", 24),
-        ("indicator", 60),
+        ("name", 28, 1.25),
+        ("title", 34, 1.4),
+        ("heading", 29, 1.45),
+        ("text", 26, 1.7),
+        ("extra", 22, 1.5),
+        ("indicator", 60, 1.25),
     )
-    """字体大小"""
+    """字体大小与行高倍数"""
 
     name_font: FontInfo
     title_font: FontInfo
+    heading_font: FontInfo
     text_font: FontInfo
     extra_font: FontInfo
     indicator_font: FontInfo
@@ -126,11 +128,11 @@ class FontSet:
     @classmethod
     def new(cls, font_data: bytes):
         font_infos: dict[str, FontInfo] = {}
-        for name, size in cls._FONT_SIZES:
+        for name, size, spacing in cls._FONT_SIZES:
             font = ImageFont.truetype(BytesIO(font_data), size)
             font_infos[f"{name}_font"] = FontInfo(
                 font=font,
-                line_height=get_font_height(font),
+                line_height=max(get_font_height(font), round(size * spacing)),
                 cjk_width=size,
             )
         return FontSet(**font_infos)
@@ -158,6 +160,22 @@ class TitleSectionData(SectionData):
     """标题部分数据"""
 
     lines: list[str]
+
+
+@dataclass(eq=False, frozen=True, slots=True)
+class HeadingSectionData(SectionData):
+    """正文小标题数据"""
+
+    lines: list[str]
+
+
+@dataclass(eq=False, frozen=True, slots=True)
+class LinkSectionData(SectionData):
+    """独占一段的链接，绘制为链接卡片"""
+
+    title: str
+    url: str
+    is_video: bool
 
 
 @dataclass(eq=False, frozen=True, slots=True)
@@ -246,8 +264,20 @@ class Renderer:
     """默认卡片宽度"""
     MIN_CARD_WIDTH = 400
     """最小卡片宽度"""
-    SECTION_SPACING = 15
+    SECTION_SPACING = 18
     """部分间距"""
+    HEADING_TOP_GAP = 12
+    """小标题上方额外留白"""
+    HEADING_INDENT = 18
+    """小标题文字相对左侧色条的缩进"""
+    LINK_PADDING = 16
+    """链接卡片内边距"""
+    LINK_ICON_SIZE = 48
+    """链接卡片播放图标直径"""
+    IMAGE_RADIUS = 12
+    """正文图片圆角半径"""
+    FOOTER_HEIGHT = 48
+    """多页卡片底部页码区高度"""
     NAME_TIME_GAP = 5
     """名称和时间之间的间距"""
     AVATAR_UPSCALE_FACTOR = 2
@@ -286,6 +316,10 @@ class Renderer:
     """标题色"""
     EXTRA_COLOR: ClassVar[Color] = (136, 136, 136)
     """额外信息色"""
+    ACCENT_COLOR: ClassVar[Color] = (0, 122, 255)
+    """小标题色条与播放图标色"""
+    LINK_BG_COLOR: ClassVar[Color] = (243, 245, 248)
+    """链接卡片背景色"""
     REPOST_BG_COLOR: ClassVar[Color] = (247, 247, 247)
     """转发背景色"""
     REPOST_BORDER_COLOR: ClassVar[Color] = (230, 230, 230)
@@ -361,17 +395,23 @@ class Renderer:
         lines: list[str],
         font: FontInfo,
         fill: Color,
+        bold: bool = False,
     ) -> int:
         """绘制文本"""
-        await Apilmoji.text(
-            ctx.image,
-            xy,
-            lines,
-            font.font,
-            fill=fill,
-            line_height=font.line_height,
-            source=self.EMOJI_SOURCE,
-        )
+        # 行高大于字形高度时，多出的行距平分到字形上下。
+        x, y = xy
+        y += (font.line_height - get_font_height(font.font)) // 2
+        # 字体没有粗体字重，标题类文字错开 1 像素再画一遍加粗。
+        for offset in (0, 1) if bold else (0,):
+            await Apilmoji.text(
+                ctx.image,
+                (x + offset, y),
+                lines,
+                font.font,
+                fill=fill,
+                line_height=font.line_height,
+                source=self.EMOJI_SOURCE,
+            )
         return font.line_height * len(lines)
 
     async def _create_card_image(
@@ -465,7 +505,9 @@ class Renderer:
 
         return groups
 
-    async def _page_image(self, result: ParseResult, group: list[SectionData], *, show_source: bool) -> PILImage:
+    async def _page_image(
+        self, result: ParseResult, group: list[SectionData], *, show_source: bool, show_footer: bool
+    ) -> PILImage:
         width = self.DEFAULT_CARD_WIDTH
         # 首页已有作者、平台图标和标题，只在续页顶部标注来源。
         lines: list[str] = []
@@ -475,7 +517,9 @@ class Renderer:
             lines = self._wrap_text(label[:120], width - 2 * self.PADDING, self.fontset.extra_font)[:2]
             source_height = len(lines) * self.fontset.extra_font.line_height + self.SECTION_SPACING
         height = sum(section.height for section in group)
-        height += self.PADDING * 2 + self.SECTION_SPACING * max(0, len(group) - 1) + source_height + 48
+        height += self.PADDING * 2 + self.SECTION_SPACING * max(0, len(group) - 1) + source_height
+        if show_footer:
+            height += self.FOOTER_HEIGHT
         image = Image.new("RGB", (width, height), self.BG_COLOR)
         ctx = RenderContext(result=result, card_width=width, content_width=width - 2 * self.PADDING,
                             image=image, draw=ImageDraw.Draw(image), y_pos=self.PADDING)
@@ -508,7 +552,9 @@ class Renderer:
             completed = False
             try:
                 for index, group in enumerate(groups):
-                    band = await self._page_image(result, group, show_source=index > 0)
+                    band = await self._page_image(
+                        result, group, show_source=index > 0, show_footer=len(groups) > 1
+                    )
                     try:
                         pages.append(await self._encode_page_under_limit(band, index=index + 1, count=len(groups), max_bytes=max_bytes))
                     except ValueError:
@@ -541,10 +587,11 @@ class Renderer:
                     (max(1, int(working.width * scale)), max(1, int(working.height * scale))),
                     Image.Resampling.LANCZOS,
                 )
-            # 页码在最终编码前写入，因此页脚字节也受同一上限验收。
-            draw = ImageDraw.Draw(candidate)
-            footer = f"第 {index}/{count} 页"
-            draw.text((candidate.width - 150, candidate.height - 36), footer, fill=self.EXTRA_COLOR, font=self.fontset.extra_font.font)
+            # 页码在最终编码前写入，因此页脚字节也受同一上限验收。只有一页时不写页码。
+            if count > 1:
+                draw = ImageDraw.Draw(candidate)
+                footer = f"第 {index}/{count} 页"
+                draw.text((candidate.width - 150, candidate.height - 36), footer, fill=self.EXTRA_COLOR, font=self.fontset.extra_font.font)
             buf = BytesIO()
             fmt = "PNG" if quality == 95 else "JPEG"
             kwargs = {"optimize": True} if fmt == "PNG" else {"quality": quality, "optimize": True}
@@ -693,13 +740,30 @@ class Renderer:
                 text = "────────" if isinstance(block, DividerBlock) else block_text(block).strip()
                 if not text:
                     continue
-                font = self.fontset.title_font if isinstance(block, HeadingBlock) else self.fontset.text_font
-                section_type = TitleSectionData if isinstance(block, HeadingBlock) else TextSectionData
+                if isinstance(block, HeadingBlock):
+                    font = self.fontset.heading_font
+                    lines = self._wrap_text(text, content_width - self.HEADING_INDENT, font)
+                    sections.append(
+                        HeadingSectionData(height=self.HEADING_TOP_GAP + len(lines) * font.line_height, lines=lines)
+                    )
+                    continue
+                # 整段只有一个链接时画成链接卡片，例如正文里嵌入的视频。
+                if (
+                    isinstance(block, ParagraphBlock)
+                    and len(block.inlines) == 1
+                    and isinstance(block.inlines[0], LinkInline)
+                    and block.inlines[0].safe_url
+                ):
+                    link = block.inlines[0]
+                    sections.append(self._calculate_link_section(link.display_text, link.safe_url, content_width))
+                    continue
                 # 块内的空行分段各自成节，长文才能在段落之间分页。
                 for paragraph in text.split("\n\n"):
-                    lines = self._wrap_text(paragraph.strip(), content_width, font)
+                    lines = self._wrap_text(paragraph.strip(), content_width, self.fontset.text_font)
                     if lines:
-                        sections.append(section_type(height=len(lines) * font.line_height, lines=lines))
+                        sections.append(
+                            TextSectionData(height=len(lines) * self.fontset.text_font.line_height, lines=lines)
+                        )
 
         # 4. 普通媒体摘要
         elif cover_img := self._load_and_resize_cover(
@@ -738,14 +802,12 @@ class Renderer:
                     seen.add(id(content))
                     if content.text and content.text != result.text:
                         body_parts.append(content.text)
-            text_lines = self._wrap_text(
-                "\n\n".join(body_parts),
-                content_width,
-                self.fontset.text_font,
-            )
-            text_height = len(text_lines) * self.fontset.text_font.line_height
-            if text_lines:
-                sections.append(TextSectionData(height=text_height, lines=text_lines))
+            # 按空行分段，段间用节间距代替整行空白，行距放大后段落不会隔得太开。
+            for paragraph in re.split(r"\n\s*\n", "\n\n".join(body_parts)):
+                text_lines = self._wrap_text(paragraph.strip(), content_width, self.fontset.text_font)
+                if text_lines:
+                    text_height = len(text_lines) * self.fontset.text_font.line_height
+                    sections.append(TextSectionData(height=text_height, lines=text_lines))
 
         # 6. 额外信息
         if result.extra_info:
@@ -763,6 +825,22 @@ class Renderer:
             sections.append(repost_section)
 
         return sections
+
+    def _calculate_link_section(self, title: str, url: str, content_width: int) -> LinkSectionData:
+        """链接卡片固定两行，标题和网址超长时截断。"""
+        is_video = "/video/" in url or "youtube.com/watch" in url or "youtu.be/" in url
+        text_width = content_width - 2 * self.LINK_PADDING
+        if is_video:
+            text_width -= self.LINK_ICON_SIZE + self.LINK_PADDING
+        title_lines = self._wrap_text(title, text_width, self.fontset.text_font)
+        url_lines = self._wrap_text(url, text_width, self.fontset.extra_font)
+        height = 2 * self.LINK_PADDING + self.fontset.text_font.line_height + self.fontset.extra_font.line_height
+        return LinkSectionData(
+            height=height,
+            title=title_lines[0] + ("…" if len(title_lines) > 1 else ""),
+            url=url_lines[0] + ("…" if len(url_lines) > 1 else ""),
+            is_video=is_video,
+        )
 
     @suppress_exception_async
     async def _calculate_graphics_section(
@@ -1042,6 +1120,10 @@ class Renderer:
                     await self._draw_header(ctx, header)
                 case TitleSectionData() as title:
                     await self._draw_title(ctx, title.lines)
+                case HeadingSectionData() as heading:
+                    await self._draw_heading(ctx, heading.lines)
+                case LinkSectionData() as link:
+                    await self._draw_link(ctx, link)
                 case CoverSectionData() as cover:
                     self._draw_cover(ctx, cover.cover_img)
                 case TextSectionData() as text:
@@ -1177,9 +1259,58 @@ class Renderer:
             lines,
             self.fontset.title_font,
             self.TEXT_COLOR,
+            bold=True,
         )
 
         ctx.y_pos += self.SECTION_SPACING
+
+    async def _draw_heading(self, ctx: RenderContext, lines: list[str]) -> None:
+        """绘制正文小标题：左侧色条加粗体文字"""
+        font = self.fontset.heading_font
+        ctx.y_pos += self.HEADING_TOP_GAP
+        text_height = len(lines) * font.line_height
+        ctx.draw.rounded_rectangle(
+            (self.PADDING, ctx.y_pos + 8, self.PADDING + 5, ctx.y_pos + text_height - 8),
+            radius=3,
+            fill=self.ACCENT_COLOR,
+        )
+        ctx.y_pos += await self.text(
+            ctx,
+            (self.PADDING + self.HEADING_INDENT, ctx.y_pos),
+            lines,
+            font,
+            self.TEXT_COLOR,
+            bold=True,
+        )
+        ctx.y_pos += self.SECTION_SPACING
+
+    async def _draw_link(self, ctx: RenderContext, section: LinkSectionData) -> None:
+        """绘制链接卡片，视频链接带播放图标"""
+        top = ctx.y_pos
+        ctx.draw.rounded_rectangle(
+            (self.PADDING, top, self.PADDING + ctx.content_width, top + section.height),
+            radius=14,
+            fill=self.LINK_BG_COLOR,
+        )
+        text_x = self.PADDING + self.LINK_PADDING
+        if section.is_video:
+            size = self.LINK_ICON_SIZE
+            icon_x = text_x
+            icon_y = top + (section.height - size) // 2
+            ctx.draw.ellipse((icon_x, icon_y, icon_x + size, icon_y + size), fill=self.ACCENT_COLOR)
+            ctx.draw.polygon(
+                [
+                    (icon_x + size * 0.40, icon_y + size * 0.28),
+                    (icon_x + size * 0.40, icon_y + size * 0.72),
+                    (icon_x + size * 0.74, icon_y + size * 0.50),
+                ],
+                fill=(255, 255, 255),
+            )
+            text_x += size + self.LINK_PADDING
+        text_y = top + self.LINK_PADDING
+        text_y += await self.text(ctx, (text_x, text_y), [section.title], self.fontset.text_font, self.TEXT_COLOR)
+        await self.text(ctx, (text_x, text_y), [section.url], self.fontset.extra_font, self.EXTRA_COLOR)
+        ctx.y_pos += section.height + self.SECTION_SPACING
 
     def _draw_cover(self, ctx: RenderContext, cover_img: PILImage) -> None:
         """绘制封面"""
@@ -1227,7 +1358,12 @@ class Renderer:
 
         # 绘制图片（居中）
         x_pos = self.PADDING + (ctx.content_width - section.image.width) // 2
-        ctx.image.paste(section.image, (x_pos, ctx.y_pos))
+        # 圆角遮罩；透明图片同时保留原有透明区域。小图按尺寸缩小圆角。
+        image = section.image.convert("RGBA")
+        radius = min(self.IMAGE_RADIUS, image.width // 8, image.height // 8)
+        mask = Image.new("L", image.size, 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, image.width - 1, image.height - 1), radius=radius, fill=255)
+        ctx.image.paste(image, (x_pos, ctx.y_pos), ImageChops.multiply(mask, image.getchannel("A")))
         ctx.y_pos += section.image.height
 
         # 绘制 alt 文本（如果有，居中显示）
