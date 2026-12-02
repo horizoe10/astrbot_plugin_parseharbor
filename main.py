@@ -40,6 +40,15 @@ from .core.data import DynamicContent, VideoContent
 migrate_config_file(Path(__file__).resolve().parent)
 
 
+def command_aliases(name: str, *aliases: str) -> set[str]:
+    """为指令名和别名各补一个带 / 的写法。
+
+    AstrBot 的唤醒前缀为空时不会去掉消息开头的 /，"/登录B站" 匹配不到 "登录B站"。
+    唤醒前缀为 / 时 AstrBot 会先去掉 /，原指令名照常匹配。
+    """
+    return {*aliases, *(f"/{command}" for command in (name, *aliases))}
+
+
 class ParserPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig):
         super().__init__(context)
@@ -160,7 +169,7 @@ class ParserPlugin(Star):
                     return None
         return None
 
-    @filter.command("拆图", alias={"拆分图片"})
+    @filter.command("拆图", alias=command_aliases("拆图", "拆分图片"))
     async def split_merged_image(self, event: AstrMessageEvent):
         """引用本插件合成页，按清单逐张恢复原图。"""
         event.stop_event()
@@ -215,7 +224,11 @@ class ParserPlugin(Star):
                     f"原图恢复未完全成功：应有 {match.expected} 张，已发送 {sent} 张，缺失 {missing} 张。\nBot 已跳过无法验证的文件；如需全部原图，请重新发送原解析链接。"
                 )
 
-    @filter.command("转gif", alias={"转GIF", "转Gif", "转gIf", "转giF", "转GIf", "转GiF", "转gIF"}, priority=100)
+    @filter.command(
+        "转gif",
+        alias=command_aliases("转gif", "转GIF", "转Gif", "转gIf", "转giF", "转GIf", "转GiF", "转gIF"),
+        priority=100,
+    )
     async def convert_quoted_video(self, event: AstrMessageEvent):
         """引用一个视频后发送 /转gif，立即转换并返回 GIF 动画。"""
         event.stop_event()
@@ -545,7 +558,7 @@ class ParserPlugin(Star):
                 self.debouncer.finish_resource(umo, reserved_resource, success)
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command("开启解析")
+    @filter.command("开启解析", alias=command_aliases("开启解析"))
     async def open_parser(self, event: AstrMessageEvent):
         """开启当前会话的解析"""
         umo = event.unified_msg_origin
@@ -553,7 +566,7 @@ class ParserPlugin(Star):
         yield event.plain_result("当前会话的解析已开启")
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command("关闭解析")
+    @filter.command("关闭解析", alias=command_aliases("关闭解析"))
     async def close_parser(self, event: AstrMessageEvent):
         """关闭当前会话的解析"""
         umo = event.unified_msg_origin
@@ -561,7 +574,7 @@ class ParserPlugin(Star):
         yield event.plain_result("当前会话的解析已关闭")
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command("登录B站", alias={"blogin", "登录b站"})
+    @filter.command("登录B站", alias=command_aliases("登录B站", "blogin", "登录b站"))
     async def login_bilibili(self, event: AstrMessageEvent):
         """扫码登录B站"""
         parser: BilibiliParser = self._get_parser_by_type(BilibiliParser)  # type: ignore
