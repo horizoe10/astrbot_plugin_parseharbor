@@ -465,11 +465,15 @@ class Renderer:
 
         return groups
 
-    async def _page_image(self, result: ParseResult, group: list[SectionData]) -> PILImage:
+    async def _page_image(self, result: ParseResult, group: list[SectionData], *, show_source: bool) -> PILImage:
         width = self.DEFAULT_CARD_WIDTH
-        label = f"{result.platform.display_name} · {result.title or '正文'}"
-        lines = self._wrap_text(label[:120], width - 2 * self.PADDING, self.fontset.extra_font)[:2]
-        source_height = len(lines) * self.fontset.extra_font.line_height + self.SECTION_SPACING
+        # 首页已有作者、平台图标和标题，只在续页顶部标注来源。
+        lines: list[str] = []
+        source_height = 0
+        if show_source:
+            label = f"{result.platform.display_name} · {result.title or '正文'}"
+            lines = self._wrap_text(label[:120], width - 2 * self.PADDING, self.fontset.extra_font)[:2]
+            source_height = len(lines) * self.fontset.extra_font.line_height + self.SECTION_SPACING
         height = sum(section.height for section in group)
         height += self.PADDING * 2 + self.SECTION_SPACING * max(0, len(group) - 1) + source_height + 48
         image = Image.new("RGB", (width, height), self.BG_COLOR)
@@ -504,7 +508,7 @@ class Renderer:
             completed = False
             try:
                 for index, group in enumerate(groups):
-                    band = await self._page_image(result, group)
+                    band = await self._page_image(result, group, show_source=index > 0)
                     try:
                         pages.append(await self._encode_page_under_limit(band, index=index + 1, count=len(groups), max_bytes=max_bytes))
                     except ValueError:
