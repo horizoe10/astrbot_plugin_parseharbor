@@ -3,6 +3,6 @@ display_name: 解析港湾 ParseHarbor
 desc: 解析港湾 ParseHarbor：高性能低耦合的链接解析器，支持视频、图集、音频、文章、卡片分页、媒体压缩与拆图恢复。
 help: 略
 version: 0.1.0
-author: Zhalslar
+author: horizoe10
 repo: "https://github.com/horizoe10/astrbot_plugin_parseharbor"
 

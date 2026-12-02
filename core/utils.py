@@ -183,7 +183,7 @@ async def encode_video_to_h264(video_path: Path) -> Path:
 
 
 async def transcode_video_audio_to_lc(path: Path) -> Path:
-    """必要时转换为 AAC-LC，保留唯一源文件，失败按上游语义复用原视频。"""
+    """必要时转换为 AAC-LC，保留唯一源文件，转换失败时复用原视频。"""
     from .video_compressor import VideoCompressor
     import uuid
 

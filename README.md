@@ -48,9 +48,6 @@
 2. 确保系统已安装 **FFmpeg**，<code>ffmpeg</code> 与 <code>ffprobe</code> 都在 PATH 中。
 3. 完整重启 AstrBot，在插件配置页按需启用平台。
 
-> [!TIP]
-> 从旧版 <code>astrbot_plugin_parser</code> 或 <code>astrbot_plugin_super_parser</code> 升级时，先停用旧插件再安装。插件配置、Cookies、缓存和拆图记录会自动沿用。
-
 ## 🎛️ 发送开关
 
 每个平台都有四个独立开关，输出顺序固定为 **卡片 → 正文 / 媒体**：
@@ -73,9 +70,9 @@
 | <code>/转gif</code> | 引用一个视频，转换为 GIF |
 | <code>/拆图</code> | 引用插件发出的合成图，逐张恢复原图 |
 
-## 📜 来源与许可
+## 📜 致敬与许可
 
-基于 <code>astrbot_plugin_parser</code> v1.6.1 持续开发，感谢原作者 **Zhalslar** 及更早的 **nonebot-plugin-parser**（fllesser）。
+解析港湾致敬 **Zhalslar** 的 <code>astrbot_plugin_parser</code> 和 **fllesser** 的 <code>nonebot-plugin-parser</code>。从 <code>astrbot_plugin_parser</code> 迁移时先停用它再安装解析港湾，配置、Cookies、缓存和拆图记录会自动沿用。
 
 更新记录见 [CHANGELOG.md](./CHANGELOG.md) · 以 [MIT License](./LICENSE) 发布
 

@@ -218,7 +218,7 @@ class ParserConfig(ConfigNodeContainer):
         return list(self._nodes.keys())
 
     def enabled_platforms(self) -> list[str]:
-        # 上游停止注册的平台允许保留历史配置，但不能重新激活。
+        # 已停用的平台允许保留历史配置，但不能重新激活。
         retired = {"iwara", "pixiv", "nhentai", "jmcomic"}
         return [k for k, v in self._nodes.items() if k not in retired and getattr(v, "enable", True)]
 
@@ -366,10 +366,10 @@ class PluginConfig(ConfigNode):
 
         # ---------- Parser ----------
         delivery_migrated = self._migrate_delivery_options(self.parsers_template)
-        upstream_migrated = self._migrate_upstream_options(
+        parser_options_filled = self._fill_missing_parser_options(
             config, self.load_parser_template(self.default_template_file)
         )
-        if initialize_parser_template or v2_migrated or delivery_migrated or upstream_migrated:
+        if initialize_parser_template or v2_migrated or delivery_migrated or parser_options_filled:
             self.save_config()
 
         self.parser = ParserConfig(self.parsers_template)
@@ -393,7 +393,7 @@ class PluginConfig(ConfigNode):
         return changed
 
     @staticmethod
-    def _migrate_upstream_options(config: MutableMapping[str, Any], defaults: list[dict[str, Any]]) -> bool:
+    def _fill_missing_parser_options(config: MutableMapping[str, Any], defaults: list[dict[str, Any]]) -> bool:
         """只补齐已有平台的字段，不依赖配置页可能丢弃的额外迁移标记。"""
         changed = False
         nodes = config.get("parsers_template", [])
