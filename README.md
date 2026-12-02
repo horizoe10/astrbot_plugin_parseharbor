@@ -1,0 +1,81 @@
+<div align="center">
+
+<img src="./logo.png" width="128" alt="超级解析王" />
+
+# 超级解析王
+
+**一条链接，整篇内容 · AstrBot 多平台链接解析插件**
+
+<img src="https://img.shields.io/badge/version-0.1.0-7c3aed?style=for-the-badge" alt="version" />
+<img src="https://img.shields.io/badge/AstrBot-3.4+-f97316?style=for-the-badge" alt="AstrBot" />
+<img src="https://img.shields.io/badge/平台-19-0d9488?style=for-the-badge" alt="platforms" />
+<img src="https://img.shields.io/badge/License-MIT-16a34a?style=for-the-badge" alt="license" />
+
+</div>
+
+<br />
+
+## ✨ 亮点
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>🔗 全形态识别</b><br />文本、短链、分享卡片、QQ 官方消息结构都能提取链接</td>
+    <td width="33%" valign="top"><b>📰 结构化文章</b><br />B站专栏、微博文章、微信公众号按原文顺序还原</td>
+    <td width="33%" valign="top"><b>🖼️ 分页卡片</b><br />长内容自动分页，每页严格控制图片大小</td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><b>🎛️ 独立发送</b><br />卡片、正文、媒体、合并图片逐平台单独开关</td>
+    <td width="33%" valign="top"><b>🧩 合并与拆图</b><br />连续图片合成长图，引用后 <code>/拆图</code> 取回原图</td>
+    <td width="33%" valign="top"><b>🎞️ 媒体压缩</b><br />GIF 与视频按目标大小压缩，<code>/转gif</code> 一键生成动图</td>
+  </tr>
+</table>
+
+## 🌐 支持平台
+
+| 类别 | 平台 |
+| :---: | --- |
+| 📺 视频 | B站 · 抖音 · 快手 · 微信视频号 · AcFun |
+| 🌍 海外 | YouTube · Metube · TikTok · Instagram · Twitter / X |
+| 💬 社区 | 微博 · 小红书 · 小黑盒 · 知乎 · QQ空间 · NGA |
+| 📰 文章 | 微信公众号 · CPP 无差别同人站 |
+| 🎵 音乐 | 网易云音乐 |
+
+<sub>QQ空间与 Metube 默认关闭；Metube 需自建服务。部分平台需要在配置页填写 Cookies。</sub>
+
+## 🚀 安装
+
+1. 将 <code>astrbot_plugin_super_parser</code> 目录放入 AstrBot 插件目录（通常是 <code>data/plugins/</code>）。
+2. 确保系统已安装 **FFmpeg**，<code>ffmpeg</code> 与 <code>ffprobe</code> 都在 PATH 中。
+3. 完整重启 AstrBot，在插件配置页按需启用平台。
+
+> [!TIP]
+> 从旧版 <code>astrbot_plugin_parser</code> 升级时，先停用旧插件再安装。Cookies、缓存和拆图记录会自动沿用。
+
+## 🎛️ 发送开关
+
+每个平台都有四个独立开关，输出顺序固定为 **卡片 → 正文 / 媒体**：
+
+| 开关 | 作用 |
+| --- | --- |
+| 发送卡片 | 生成摘要或文章卡片 |
+| 单独发送正文 | 另外发送文字内容，卡片中的正文不受影响 |
+| 发送媒体 | 另外发送原图、视频、音频和文件 |
+| 合并图片 | 把连续静态图片合成长图 |
+
+想让正文只放在卡片里、图片视频照常发送：开启 **发送卡片** 和 **发送媒体**，关闭 **单独发送正文**。
+
+## ⌨️ 指令
+
+| 指令 | 说明 |
+| --- | --- |
+| <code>/开启解析</code> · <code>/关闭解析</code> | 管理员开关当前会话的自动解析 |
+| <code>/登录B站</code> | 管理员扫码获取 B站凭证 |
+| <code>/转gif</code> | 引用一个视频，转换为 GIF |
+| <code>/拆图</code> | 引用插件发出的合成图，逐张恢复原图 |
+
+## 📜 来源与许可
+
+基于 <code>astrbot_plugin_parser</code> v1.6.1 持续开发，感谢原作者 **Zhalslar** 及更早的 **nonebot-plugin-parser**（fllesser）。
+
+更新记录见 [CHANGELOG.md](./CHANGELOG.md) · 以 [MIT License](./LICENSE) 发布
+

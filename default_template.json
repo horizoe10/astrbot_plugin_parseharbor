@@ -1,0 +1,213 @@
+[
+  {
+    "__template_key": "bilibili",
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "video_codec_list": [
+      "AVC"
+    ],
+    "video_quality": "_720P",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false,
+    "block_pcdn": false
+  },
+  {
+    "__template_key": "douyin",
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "kuaishou",
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "qzone",
+    "enable": false,
+    "use_proxy": false,
+    "qzone_credential_source": "snowluma",
+    "snowluma_http_url": "http://127.0.0.1:3000",
+    "snowluma_access_token": "",
+    "snowluma_credential_cache_seconds": 300,
+    "cookies": "",
+    "send_blue_links": false,
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "shipinhao",
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "weibo",
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "xhs",
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "xiaoheihe",
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "show_body_text": true,
+    "video_send_mode": "first",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false,
+    "use_original_image": true,
+    "mixed_layout": true
+  },
+  {
+    "__template_key": "zhihu",
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "tiktok",
+    "enable": true,
+    "use_proxy": true,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "youtube",
+    "enable": true,
+    "use_proxy": true,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "instagram",
+    "enable": true,
+    "use_proxy": true,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "twitter",
+    "enable": true,
+    "use_proxy": true,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "acfun",
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "ncm",
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "nga",
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  },
+  {
+    "__template_key": "allcpp",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false,
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "show_work_content": false,
+    "text_max_length": 100
+  },
+  {
+    "__template_key": "metube",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false,
+    "enable": false,
+    "use_proxy": false,
+    "metube_url": "http://127.0.0.1:8081",
+    "video_quality": "720",
+    "video_codec": "h264",
+    "video_format": "mp4",
+    "wait_timeout": 600,
+    "delete_after_fetch": false
+  },
+  {
+    "__template_key": "wechat_mp",
+    "enable": true,
+    "use_proxy": false,
+    "cookies": "",
+    "send_card": true,
+    "send_text": true,
+    "send_media": true,
+    "merge_images": false
+  }
+]
