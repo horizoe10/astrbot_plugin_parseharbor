@@ -134,15 +134,16 @@ class OpusItem(Struct):
 
     @property
     def title(self) -> str | None:
-        """图文动态标题（过滤网页页标题样板「{作者}的动态 - 哔哩哔哩」）"""
+        """图文动态标题（去掉网页标题后缀「 - 哔哩哔哩」，并过滤样板标题「{作者}的动态」）"""
         title = self.item.basic.title if self.item.basic else None
+        title = title.removesuffix(" - 哔哩哔哩").strip() if title else None
         if not title:
             return None
         try:
             name, _ = self.name_avatar
         except StopIteration:
             return title
-        return None if title == f"{name}的动态 - 哔哩哔哩" else title
+        return None if title == f"{name}的动态" else title
 
     @property
     def name_avatar(self) -> tuple[str, str]:

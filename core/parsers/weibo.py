@@ -190,10 +190,16 @@ class WeiBoParser(BaseParser):
                 text = child.get_text(" ", strip=True).replace("\u200b", "")
                 if text:
                     out.append(ParagraphBlock([TextInline(text)]))
-                for image in child.find_all("img", recursive=False):
+                for image in child.find_all("img"):
                     self._append_article_image(image, out)
             elif name == "img":
                 self._append_article_image(child, out)
+            elif name == "figure":
+                # 新版头条文章把图片放在 figure 里，图注在 figcaption。
+                caption_tag = child.find("figcaption")
+                caption = caption_tag.get_text(" ", strip=True) if caption_tag else None
+                for image in child.find_all("img"):
+                    self._append_article_image(image, out, caption or None)
             elif name == "blockquote":
                 nested: list = []
                 self._map_article_dom(child, nested)
@@ -209,14 +215,14 @@ class WeiBoParser(BaseParser):
             elif name == "hr":
                 out.append(DividerBlock())
 
-    def _append_article_image(self, image: Tag, out: list) -> None:
+    def _append_article_image(self, image: Tag, out: list, caption: str | None = None) -> None:
         src = image.get("data-src") or image.get("src")
         if isinstance(src, str) and src.startswith(("https://", "http://")):
             out.append(
                 ImageBlock(
                     self.create_image_contents([src])[0],
                     image.get("alt"),
-                    image.get("title"),
+                    caption or image.get("title"),
                 )
             )
 

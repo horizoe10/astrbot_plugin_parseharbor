@@ -111,8 +111,14 @@ def iter_delivery_blocks(blocks: list[DocumentBlock]):
             yield from iter_delivery_blocks(block.blocks)
         elif isinstance(block, ListBlock):
             for index, item in enumerate(block.items, 1):
-                yield ParagraphBlock([TextInline(f"{index}." if block.ordered else "•")])
-                yield from iter_delivery_blocks(item)
+                marker = TextInline(f"{index}. " if block.ordered else "• ")
+                # 列表符号和条目首段放在同一行。
+                if item and isinstance(item[0], ParagraphBlock):
+                    yield ParagraphBlock([marker, *item[0].inlines], item[0].align)
+                    yield from iter_delivery_blocks(item[1:])
+                else:
+                    yield ParagraphBlock([marker])
+                    yield from iter_delivery_blocks(item)
         else:
             yield block
 

@@ -67,10 +67,10 @@ class MessageSender:
         return chain(result.contents, result.repost.contents if result.repost else ())
 
     def _ordered_contents(self, result: ParseResult) -> list[MediaContent]:
+        if result.send_groups:
+            # 平台指定的发送分组优先，此时文档只用于卡片排版。
+            return [content for group in result.send_groups for content in group.contents]
         if result.document is None:
-            if result.send_groups:
-                # 旧平台 override 只作为全文分组内容来源；render_card 不再产生第二次卡片。
-                return [content for group in result.send_groups for content in group.contents]
             return list(self._iter_contents(result))
         ordered: list[MediaContent] = []
         for block in iter_delivery_blocks(result.document.blocks):
@@ -226,7 +226,8 @@ class MessageSender:
         if policy.send_text or policy.send_media:
             try:
                 segments = await self._build_full_segments(event, result, policy, report)
-                if policy.send_text and result.document is None and result.text and not any(
+                ordered_from_document = result.document is not None and not result.send_groups
+                if policy.send_text and not ordered_from_document and result.text and not any(
                     isinstance(content, TextContent) and content.text == result.text
                     for content in self._ordered_contents(result)
                 ):

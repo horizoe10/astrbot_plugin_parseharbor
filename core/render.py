@@ -1,4 +1,5 @@
 import asyncio
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -689,9 +690,12 @@ class Renderer:
                 if not text:
                     continue
                 font = self.fontset.title_font if isinstance(block, HeadingBlock) else self.fontset.text_font
-                lines = self._wrap_text(text, content_width, font)
                 section_type = TitleSectionData if isinstance(block, HeadingBlock) else TextSectionData
-                sections.append(section_type(height=len(lines) * font.line_height, lines=lines))
+                # 块内的空行分段各自成节，长文才能在段落之间分页。
+                for paragraph in text.split("\n\n"):
+                    lines = self._wrap_text(paragraph.strip(), content_width, font)
+                    if lines:
+                        sections.append(section_type(height=len(lines) * font.line_height, lines=lines))
 
         # 4. 普通媒体摘要
         elif cover_img := self._load_and_resize_cover(
@@ -1496,7 +1500,7 @@ class Renderer:
         def is_punctuation(char: str) -> bool:
             """判断是否为不能为行首的标点符号"""
             return (
-                char in "，。！？；：、）】》〉」』〕〗〙〛…—·" or char in ",.;:!?)]}"
+                char in "，。！？；：、）】》〉」』〕〗〙〛…—·”’" or char in ",.;:!?)]}"
             )
 
         for paragraph in paragraphs:
@@ -1534,10 +1538,16 @@ class Renderer:
                     current_line_width = test_width
                     remaining_text = remaining_text[1:]
                 else:
-                    # 宽度超限，需要断行
-                    lines.append(current_line)
-                    current_line = next_char
-                    current_line_width = char_width
+                    # 宽度超限，需要断行。行尾较短的英文单词、数字和时间整体移到下一行，避免把 10、06:00 拆开。
+                    word = re.search(r"[A-Za-z0-9][A-Za-z0-9:./%-]*$", current_line) if re.match(r"[A-Za-z0-9]", next_char) else None
+                    if word and 0 < word.start() and len(word.group()) <= 20:
+                        lines.append(current_line[: word.start()])
+                        current_line = word.group() + next_char
+                        current_line_width = font_info.get_text_width(current_line)
+                    else:
+                        lines.append(current_line)
+                        current_line = next_char
+                        current_line_width = char_width
                     remaining_text = remaining_text[1:]
 
             # 保存最后一行

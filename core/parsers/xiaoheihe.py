@@ -9,9 +9,11 @@ from typing import Any, ClassVar
 from urllib.parse import urlparse
 
 from curl_cffi import requests as curl_requests
+from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 from ..config import PluginConfig
 from ..data import MediaContent, Platform, SendGroup, TextContent, VideoContent
+from ..document import HeadingBlock, ImageBlock, ParagraphBlock, RichDocument, TextInline
 from ..download import Downloader
 from ..exception import ParseException
 from .base import BaseParser, handle
@@ -175,13 +177,43 @@ class XiaoheiheParser(BaseParser):
         final_url = f"https://www.xiaoheihe.cn/app/bbs/link/{link_id}"
         author = self._build_author(link)
 
-        segments = self._parse_body_segments(link)
+        paragraphs = self._parse_body_segments(link)
+        # 单独发送时，相邻的小标题和段落合并为一条文字消息。
+        segments: list[tuple[str, str]] = []
+        for kind, value in paragraphs:
+            if kind == "image":
+                segments.append((kind, value))
+            elif segments and segments[-1][0] == "text":
+                segments[-1] = ("text", segments[-1][1] + "\n\n" + value)
+            else:
+                segments.append(("text", value))
         body_text = "\n\n".join(
             value for kind, value in segments if kind == "text"
         ).strip()
         image_urls = [value for kind, value in segments if kind == "image"]
         video_content = self._build_video_content(link)
         show_body_text = bool(getattr(self.mycfg, "show_body_text", False))
+
+        # 每张图片只建一次下载任务，卡片文档和单独发送的内容共用。
+        images = {
+            value: self.create_image_contents([value], headers=self.headers)[0]
+            for kind, value in segments
+            if kind == "image"
+        }
+        # 卡片按原文顺序排版图文；单独发送仍由下面的 send_groups 决定。
+        document = RichDocument(
+            source_url=final_url,
+            title=title,
+            author=author.name if author else None,
+            source_kind="xiaoheihe_link_tree",
+        )
+        for kind, value in paragraphs:
+            if kind == "image":
+                document.blocks.append(ImageBlock(images[value]))
+            elif kind == "heading":
+                document.blocks.append(HeadingBlock(3, [TextInline(value)]))
+            else:
+                document.blocks.append(ParagraphBlock([TextInline(value)]))
 
         # 构建发送内容
         # 注意：旧配置缺少这些字段时，ConfigNode 会返回 None 而非触发 getattr 默认值，
@@ -193,9 +225,7 @@ class XiaoheiheParser(BaseParser):
             # 图文混排：文字块与图片块按原文顺序交错
             for kind, value in segments:
                 if kind == "image":
-                    contents.extend(
-                        self.create_image_contents([value], headers=self.headers)
-                    )
+                    contents.append(images[value])
                 elif kind == "text" and show_body_text:
                     contents.append(TextContent(value))
             if video_content is not None:
@@ -204,9 +234,7 @@ class XiaoheiheParser(BaseParser):
             # 旧排版：先发完全部图片（含视频），再统一发文字
             for kind, value in segments:
                 if kind == "image":
-                    contents.extend(
-                        self.create_image_contents([value], headers=self.headers)
-                    )
+                    contents.append(images[value])
             if video_content is not None:
                 contents.append(video_content)
             if show_body_text:
@@ -237,6 +265,7 @@ class XiaoheiheParser(BaseParser):
             author=author,
             contents=contents,
             send_groups=send_groups,
+            document=document,
             extra={
                 "info": "，".join(info_parts) if info_parts else None,
                 "body_image_urls": image_urls,
@@ -880,10 +909,9 @@ class XiaoheiheParser(BaseParser):
     def _parse_body_segments(
         self, link: dict[str, Any]
     ) -> list[tuple[str, str]]:
-        """解析正文，返回保持原文顺序的图文段列表。
+        """解析正文，返回保持原文顺序的段落列表。
 
-        每项为 ("text", 文本) 或 ("image", 图片URL)；
-        相邻的文本块会合并为一段。
+        每项为 ("heading", 小标题)、("text", 段落) 或 ("image", 图片URL)。
         """
         raw_text = link.get("text")
         if not isinstance(raw_text, str) or not raw_text.strip():
@@ -901,67 +929,89 @@ class XiaoheiheParser(BaseParser):
         segments: list[tuple[str, str]] = []
         seen_images: set[str] = set()
 
-        def push_text(value: str) -> None:
-            value = value.strip()
-            if not value:
-                return
-            if segments and segments[-1][0] == "text":
-                segments[-1] = ("text", segments[-1][1] + "\n\n" + value)
-            else:
-                segments.append(("text", value))
-
-        def push_image(url: str) -> None:
-            dedup_key = self._image_dedup_key(url)
-            if url and dedup_key and dedup_key not in seen_images:
-                seen_images.add(dedup_key)
-                segments.append(("image", url))
-
         for block in blocks:
             if not isinstance(block, dict):
                 continue
 
-            block_type = str(block.get("type") or "")
-            if block_type == "img":
-                push_image(
-                    self._normalize_image_url(str(block.get("url") or "").strip())
+            if str(block.get("type") or "") == "img":
+                url = self._normalize_image_url(str(block.get("url") or "").strip())
+                block_segments = [("image", url)] if url else []
+            else:
+                block_segments = self._parse_html_block_segments(
+                    str(block.get("text") or "")
                 )
-                continue
 
-            html_text = str(block.get("text") or "")
-            if html_text:
-                for kind, value in self._parse_html_block_segments(html_text):
-                    if kind == "text":
-                        push_text(value)
-                    else:
-                        push_image(value)
+            for kind, value in block_segments:
+                if kind != "image":
+                    segments.append((kind, value))
+                    continue
+                dedup_key = self._image_dedup_key(value)
+                if dedup_key not in seen_images:
+                    seen_images.add(dedup_key)
+                    segments.append((kind, value))
 
         return segments
 
     def _parse_html_block_segments(self, html_block: str) -> list[tuple[str, str]]:
-        """把 HTML 文本块按内联 <img> 的出现位置拆为有序的文/图段。
-
-        例如 "文字一<img/>文字二" 会拆为
-        [("text", "文字一"), ("image", ...), ("text", "文字二")]。
-        """
+        """按 HTML 结构把正文块拆为有序的小标题、段落和图片。"""
         segments: list[tuple[str, str]] = []
-        for part in re.split(r"(<img\b[^>]*>)", html_block, flags=re.I):
-            if not part:
-                continue
-            if re.fullmatch(r"<img\b[^>]*>", part, flags=re.I):
-                matched = re.search(
-                    r"data-original=\"([^\"]+)\"|src=\"([^\"]+)\"", part, re.I
-                )
-                if matched:
-                    url = self._normalize_image_url(
-                        matched.group(1) or matched.group(2) or ""
-                    )
-                    if url:
-                        segments.append(("image", url))
-            else:
-                text = self._html_block_to_text(part)
-                if text:
-                    segments.append(("text", text))
+        self._collect_html_segments(BeautifulSoup(html_block, "html.parser"), segments)
         return segments
+
+    def _collect_html_segments(
+        self, parent: Tag, segments: list[tuple[str, str]]
+    ) -> None:
+        inline_parts: list[str] = []
+
+        def flush_inline() -> None:
+            lines = [self._clean_text(line) for line in "".join(inline_parts).splitlines()]
+            inline_parts.clear()
+            text = "\n".join(line for line in lines if line)
+            if text:
+                segments.append(("text", text))
+
+        for child in parent.children:
+            if isinstance(child, Comment):
+                continue
+            if isinstance(child, NavigableString):
+                inline_parts.append(str(child))
+                continue
+            if not isinstance(child, Tag):
+                continue
+            name = child.name.lower()
+            if name == "br":
+                inline_parts.append("\n")
+            elif name == "img":
+                flush_inline()
+                url = self._normalize_image_url(
+                    str(child.get("data-original") or child.get("src") or "")
+                )
+                if url:
+                    segments.append(("image", url))
+            elif name == "iframe":
+                # 正文内嵌的 B站播放器保留为视频链接，位置与原文一致。
+                flush_inline()
+                matched = re.search(r"bvid=(BV[0-9A-Za-z]{10})", str(child.get("src") or ""))
+                if matched:
+                    segments.append(
+                        ("text", f"视频：https://www.bilibili.com/video/{matched.group(1)}")
+                    )
+            elif name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+                flush_inline()
+                heading = self._clean_text(child.get_text(" "))
+                if heading:
+                    segments.append(("heading", heading))
+            elif name == "li" and child.find("img") is None:
+                flush_inline()
+                item = self._clean_text(child.get_text(" "))
+                if item:
+                    segments.append(("text", f"• {item}"))
+            elif name in {"p", "div", "section", "blockquote", "ul", "ol", "li", "figure"} or child.find("img"):
+                flush_inline()
+                self._collect_html_segments(child, segments)
+            else:
+                inline_parts.append(child.get_text())
+        flush_inline()
 
     def _normalize_image_url(self, url: str) -> str:
         if not url:
@@ -986,16 +1036,6 @@ class XiaoheiheParser(BaseParser):
         base = url.split("?", 1)[0]
         base = base.replace("imgheybox1.max-c.com", "imgheybox.max-c.com")
         return base
-
-    def _html_block_to_text(self, html_block: str) -> str:
-        fragment = html.unescape(html_block)
-        fragment = re.sub(r"<br\s*/?>", "\n", fragment, flags=re.I)
-        fragment = re.sub(r"</p>\s*<p[^>]*>", "\n", fragment, flags=re.I)
-        fragment = re.sub(r"<img\b[^>]*>", "", fragment, flags=re.I)
-        fragment = re.sub(r"<[^>]+>", "", fragment)
-        lines = [self._clean_text(line) for line in fragment.splitlines()]
-        lines = [line for line in lines if line]
-        return "\n\n".join(lines).strip()
 
     @staticmethod
     def _clean_text(text: str) -> str:

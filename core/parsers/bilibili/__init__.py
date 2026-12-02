@@ -402,6 +402,10 @@ class BilibiliParser(BaseParser):
         dynamic_ = Dynamic(dynamic_id, await self.login.credential)
 
         dynamic_info = convert(await dynamic_.get_info(), DynamicData).item
+        major_info = dynamic_info.modules.major_info or {}
+        # 图文动态的正文段落在 opus 接口里，按段落解析才能保留图片和文字的原顺序。
+        if major_info.get("type") == "MAJOR_TYPE_OPUS":
+            return await self.parse_opus(dynamic_id)
         author = self.create_author(dynamic_info.name, dynamic_info.avatar)
 
         # 下载图片
@@ -440,8 +444,14 @@ class BilibiliParser(BaseParser):
         """
         from bilibili_api.article import Article
 
-        article = Article(read_id)
-        result = await self._parse_opus_obj(await article.turn_to_opus())
+        credential = await self.login.credential
+        # 专栏页会跳转到对应的 opus 页面。专栏详情接口容易返回 -352 风控，能拿到 opus id 时直接读取 opus。
+        final_url = await self.get_final_url(f"https://www.bilibili.com/read/cv{read_id}")
+        if matched := re.search(r"/opus/(\d+)", final_url):
+            opus = Opus(int(matched.group(1)), credential)
+        else:
+            opus = await Article(read_id, credential).turn_to_opus()
+        result = await self._parse_opus_obj(opus)
         result.url = f"https://www.bilibili.com/read/cv{read_id}"
         if result.document:
             result.document.source_url = result.url
