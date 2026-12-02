@@ -109,7 +109,7 @@ class AllcppParser(BaseParser):
         contents.extend(image_contents)
 
         send_groups: list[SendGroup] = []
-        if len(contents) >= self.cfg.forward_threshold:
+        if len(contents) >= self.cfg.delivery.forward_threshold:
             # 达到阈值：整体一个 group，不设 force_merge，交由 sender 合并转发
             send_groups.append(SendGroup(contents=contents))
         else:
@@ -171,7 +171,7 @@ class AllcppParser(BaseParser):
         contents.extend(image_contents)
 
         send_groups: list[SendGroup] = []
-        if len(contents) >= self.cfg.forward_threshold:
+        if len(contents) >= self.cfg.delivery.forward_threshold:
             send_groups.append(SendGroup(contents=contents))
         else:
             if text:

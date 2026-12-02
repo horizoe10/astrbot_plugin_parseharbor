@@ -348,7 +348,7 @@ class DouyinParser(BaseParser):
         # 独立的无 Cookie 会话：残留的校验 Cookie 会让后续请求被要求验证码。
         async with ClientSession(
             proxy=self.proxy,
-            timeout=ClientTimeout(total=self.cfg.common_timeout),
+            timeout=ClientTimeout(total=self.cfg.network.common_timeout),
             cookie_jar=DummyCookieJar(),
         ) as session:
             html, nonce = await self._fetch_web_note(session, url)

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import zoneinfo
 from collections.abc import Mapping, MutableMapping
 from pathlib import Path
@@ -11,6 +13,7 @@ from astrbot.api import logger
 from astrbot.core.config.astrbot_config import AstrBotConfig
 from astrbot.core.star.context import Context
 from astrbot.core.utils.astrbot_path import (
+    get_astrbot_config_path,
     get_astrbot_plugin_data_path,
     get_astrbot_plugin_path,
 )
@@ -220,20 +223,33 @@ class ParserConfig(ConfigNodeContainer):
         return [k for k, v in self._nodes.items() if k not in retired and getattr(v, "enable", True)]
 
 
-class PluginConfig(ConfigNode):
+class TriggerConfig(ConfigNode):
     whitelist: list[str]
     blacklist: list[str]
-
-    arbiter: bool
     require_at_in_group: bool
     enable_reply_parse: bool
+    arbiter: bool
     debounce_interval: int
 
-    source_max_size: int
-    source_max_minute: int
 
+class DeliveryConfig(ConfigNode):
     media_card_enabled: bool
     rendered_image_max_size_mib: int
+    forward_threshold: int
+    audio_to_file: bool
+    show_download_fail_tip: bool
+
+
+class NetworkConfig(ConfigNode):
+    proxy: str | None
+    source_max_size: int
+    source_max_minute: int
+    download_timeout: int
+    download_retry_times: int
+    common_timeout: int
+
+
+class MediaConfig(ConfigNode):
     video_compress_enabled: bool
     video_compress_max_size_mib: int
     video_to_gif_enabled: bool
@@ -241,17 +257,54 @@ class PluginConfig(ConfigNode):
     merged_image_split_enabled: bool
     merged_image_split_retention_hours: int
 
-    audio_to_file: bool
-    forward_threshold: int
 
-    show_download_fail_tip: bool
-    download_timeout: int
-    download_retry_times: int
-    common_timeout: int
-
-    proxy: str | None
-
+class MaintenanceConfig(ConfigNode):
     clean_cron: str
+
+
+# 配置页分组与组内字段。旧版配置中的同名平铺字段会被迁移到对应分组。
+CONFIG_GROUP_KEYS: dict[str, tuple[str, ...]] = {
+    "trigger": (
+        "whitelist",
+        "blacklist",
+        "require_at_in_group",
+        "enable_reply_parse",
+        "arbiter",
+        "debounce_interval",
+    ),
+    "delivery": (
+        "media_card_enabled",
+        "rendered_image_max_size_mib",
+        "forward_threshold",
+        "audio_to_file",
+        "show_download_fail_tip",
+    ),
+    "network": (
+        "proxy",
+        "source_max_size",
+        "source_max_minute",
+        "download_timeout",
+        "download_retry_times",
+        "common_timeout",
+    ),
+    "media": (
+        "video_compress_enabled",
+        "video_compress_max_size_mib",
+        "video_to_gif_enabled",
+        "video_to_gif_max_seconds",
+        "merged_image_split_enabled",
+        "merged_image_split_retention_hours",
+    ),
+    "maintenance": ("clean_cron",),
+}
+
+
+class PluginConfig(ConfigNode):
+    trigger: TriggerConfig
+    delivery: DeliveryConfig
+    network: NetworkConfig
+    media: MediaConfig
+    maintenance: MaintenanceConfig
 
     parsers_template: list[dict[str, Any]]
 
@@ -262,7 +315,6 @@ class PluginConfig(ConfigNode):
     )
 
     def __init__(self, config: AstrBotConfig, context: Context):
-        was_local_config = bool(config.get("_parser_template_initialized_v2"))
         # 缺少整个字段才初始化；[] 是用户明确删除全部解析器，不能当成首次安装。
         initialize_parser_template = "parsers_template" not in config
         if initialize_parser_template:
@@ -272,15 +324,6 @@ class PluginConfig(ConfigNode):
         elif not isinstance(config["parsers_template"], list):
             raise ValueError("解析器配置格式错误：应为列表。未重置现有配置，请管理员检查配置后重新加载。")
         v2_migrated = self._migrate_v2(config)
-        gif_migrated = False
-        for key, value in {
-            "video_to_gif_enabled": True,
-            "video_to_gif_max_seconds": 30,
-            "enable_reply_parse": was_local_config,
-        }.items():
-            if key not in config:
-                config[key] = value
-                gif_migrated = True
         super().__init__(config)
         self.context = context
         self.admins_id = self.context.get_config().get("admins_id", [])
@@ -290,12 +333,12 @@ class PluginConfig(ConfigNode):
         self.emoji_style = "FACEBOOK"  # 可选：APPLE、FACEBOOK、GOOGLE、TWITTER
 
         # ---------- 派生字段 ----------
-        self.proxy = self.proxy or None
-        self.max_duration = self.source_max_minute * 60
-        self.max_size = self.source_max_size * 1024 * 1024
-        self.rendered_image_max_bytes = self.rendered_image_max_size_mib * 1024 * 1024
-        self.video_compress_max_bytes = self.video_compress_max_size_mib * 1024 * 1024
-        self.split_retention_seconds = self.merged_image_split_retention_hours * 3600
+        self.proxy = self.network.proxy or None
+        self.max_duration = self.network.source_max_minute * 60
+        self.max_size = self.network.source_max_size * 1024 * 1024
+        self.rendered_image_max_bytes = self.delivery.rendered_image_max_size_mib * 1024 * 1024
+        self.video_compress_max_bytes = self.media.video_compress_max_size_mib * 1024 * 1024
+        self.split_retention_seconds = self.media.merged_image_split_retention_hours * 3600
 
         tz = context.get_config().get("timezone")
         self.timezone = (
@@ -326,7 +369,7 @@ class PluginConfig(ConfigNode):
         upstream_migrated = self._migrate_upstream_options(
             config, self.load_parser_template(self.default_template_file)
         )
-        if initialize_parser_template or v2_migrated or delivery_migrated or gif_migrated or upstream_migrated:
+        if initialize_parser_template or v2_migrated or delivery_migrated or upstream_migrated:
             self.save_config()
 
         self.parser = ParserConfig(self.parsers_template)
@@ -335,21 +378,8 @@ class PluginConfig(ConfigNode):
 
     @staticmethod
     def _migrate_v2(config: MutableMapping[str, Any]) -> bool:
-        """补齐全局字段和现有节点选项，不创建缺失的平台节点。"""
+        """补齐现有平台节点的选项，不创建缺失的平台节点。全局字段由配置 Schema 补齐默认值。"""
         changed = False
-        defaults = {
-            "media_card_enabled": True,
-            "rendered_image_max_size_mib": 10,
-            "video_compress_enabled": False,
-            "video_compress_max_size_mib": 10,
-            "merged_image_split_enabled": True,
-            "merged_image_split_retention_hours": 24,
-        }
-        for key, value in defaults.items():
-            if key not in config:
-                config[key] = value
-                changed = True
-
         nodes = config.get("parsers_template")
         if not isinstance(nodes, list):
             return changed
@@ -398,21 +428,22 @@ class PluginConfig(ConfigNode):
         return changed
 
     def _validate_v2(self) -> None:
-        if type(self.video_to_gif_enabled) is not bool:
+        media = self.media
+        if type(media.video_to_gif_enabled) is not bool:
             raise ValueError("“允许 /转gif”必须为开关")
-        if type(self.video_to_gif_max_seconds) is not int or not 1 <= self.video_to_gif_max_seconds <= 120:
+        if type(media.video_to_gif_max_seconds) is not int or not 1 <= media.video_to_gif_max_seconds <= 120:
             raise ValueError("“转 GIF 最长时长（秒）”必须在 1 到 120 之间")
-        if not 1 <= self.rendered_image_max_size_mib <= 100:
+        if not 1 <= self.delivery.rendered_image_max_size_mib <= 100:
             raise ValueError("“卡片图片最大大小（MiB）”必须在 1 到 100 之间")
         # 压缩上限只在开启视频压缩时参与校验，关闭时不应阻止插件加载。
-        if self.video_compress_enabled:
-            if not 1 <= self.video_compress_max_size_mib <= 500:
+        if media.video_compress_enabled:
+            if not 1 <= media.video_compress_max_size_mib <= 500:
                 raise ValueError("“压缩后视频最大大小（MiB）”必须在 1 到 500 之间")
-            if self.video_compress_max_size_mib >= self.source_max_size:
+            if media.video_compress_max_size_mib >= self.network.source_max_size:
                 raise ValueError(
                     "“压缩后视频最大大小”必须小于“资源最大大小”，否则源视频会在压缩前被下载限制拦截"
                 )
-        if not 1 <= self.merged_image_split_retention_hours <= 168:
+        if not 1 <= media.merged_image_split_retention_hours <= 168:
             raise ValueError("“拆图保留时间（小时）”必须在 1 到 168 之间")
         enabled = set(self.parser.enabled_platforms())
         for item in self.parser:
@@ -434,11 +465,60 @@ class PluginConfig(ConfigNode):
             return []
 
     def add_blacklist(self, umo: str):
-        if umo not in self.blacklist:
-            self.blacklist.append(umo)
+        if umo not in self.trigger.blacklist:
+            self.trigger.blacklist.append(umo)
             self.save_config()
 
     def remove_blacklist(self, umo: str):
-        if umo in self.blacklist:
-            self.blacklist.remove(umo)
+        if umo in self.trigger.blacklist:
+            self.trigger.blacklist.remove(umo)
             self.save_config()
+
+
+def migrate_config_file(plugin_dir: Path) -> None:
+    """把旧版平铺配置迁移到分组结构。
+
+    AstrBot 按 Schema 加载配置时会删除 Schema 中不存在的键，因此必须在插件导入阶段、
+    AstrBot 读取配置文件之前完成迁移。新配置文件不存在时，从旧插件 ID 的配置文件继承。
+    """
+    config_dir = Path(get_astrbot_config_path())
+    config_file = config_dir / f"{plugin_dir.name}_config.json"
+    source_file = config_file
+    if not config_file.exists():
+        legacy_files = [
+            config_dir / f"{name}_config.json"
+            for name in PluginConfig._legacy_plugin_names
+            if name != plugin_dir.name
+        ]
+        source_file = next((path for path in legacy_files if path.exists()), None)
+        if source_file is None:
+            return
+
+    data = json.loads(source_file.read_text(encoding="utf-8-sig"))
+    changed = source_file != config_file
+    for group_key, keys in CONFIG_GROUP_KEYS.items():
+        group = data.get(group_key)
+        if not isinstance(group, dict):
+            group = {}
+        moved = False
+        for key in keys:
+            if key in data:
+                # 两处都有时以分组内的值为准。
+                group.setdefault(key, data.pop(key))
+                moved = True
+        if moved:
+            data[group_key] = group
+            changed = True
+    if not changed:
+        return
+
+    # 与 AstrBot 一致：先写临时文件，再原子替换，避免中途失败留下半个配置文件。
+    fd, temp_path = tempfile.mkstemp(dir=config_dir, prefix=f".{config_file.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8-sig") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        os.replace(temp_path, config_file)
+    except BaseException:
+        Path(temp_path).unlink(missing_ok=True)
+        raise
+    logger.info(f"[config] 已将 {source_file.name} 迁移为分组配置: {config_file.name}")

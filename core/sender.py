@@ -166,7 +166,7 @@ class MessageSender:
                 report.failed = True
                 report.media_skipped += 1
                 await flush()
-                if self.cfg.show_download_fail_tip:
+                if self.cfg.delivery.show_download_fail_tip:
                     segments.append(Plain("此项媒体下载失败，Bot 已跳过并继续发送其他内容。"))
                 continue
             if isinstance(content, ImageContent):
@@ -202,7 +202,7 @@ class MessageSender:
                 segments.append(self._video(path))
             elif isinstance(content, AudioContent):
                 await flush()
-                segments.append(File(name=path.name, file=self._file_uri(path)) if self.cfg.audio_to_file else self._record(path))
+                segments.append(File(name=path.name, file=self._file_uri(path)) if self.cfg.delivery.audio_to_file else self._record(path))
             elif isinstance(content, FileContent):
                 await flush()
                 segments.append(File(name=path.name, file=self._file_uri(path)))
@@ -212,7 +212,7 @@ class MessageSender:
     def _merge_if_needed(self, event: AstrMessageEvent, segments: list[BaseMessageComponent]) -> list[BaseMessageComponent]:
         if "qqofficial" in type(event).__module__.lower().replace("_", ""):
             return segments
-        if self.cfg.forward_threshold <= 0 or len(segments) < self.cfg.forward_threshold:
+        if self.cfg.delivery.forward_threshold <= 0 or len(segments) < self.cfg.delivery.forward_threshold:
             return segments
         nodes = Nodes([])
         for segment in segments:
@@ -245,7 +245,7 @@ class MessageSender:
                         receipt = await event.send(event.chain_result([segment]))
                         report.full_messages_sent += 1
                         try:
-                            if self.cfg.video_to_gif_enabled:
+                            if self.cfg.media.video_to_gif_enabled:
                                 self.video_quotes.remember_sent(event.unified_msg_origin, receipt, segment)
                         except Exception as exc:
                             logger.debug(f"视频引用回执未记录 {error_diagnostic(exc)}")

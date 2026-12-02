@@ -267,7 +267,7 @@ class PixivParser(BaseParser):
         self.api = PixivAPI(
             cookiejar=self.cookiejar,
             proxy=self.proxy,
-            timeout=self.cfg.common_timeout,
+            timeout=self.cfg.network.common_timeout,
         )
 
     async def close_session(self) -> None:

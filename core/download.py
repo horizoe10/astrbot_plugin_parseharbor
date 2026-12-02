@@ -66,13 +66,13 @@ class Downloader:
 
     def __init__(self, config: PluginConfig):
         self.cfg = config
-        self.max_size = self.cfg.source_max_size
+        self.max_size = self.cfg.network.source_max_size
         self.default_headers: dict[str, str] = COMMON_HEADER.copy()
         # 视频信息缓存
         self.info_cache: LimitedSizeDict[str, VideoInfo] = LimitedSizeDict()
         # 用于流式下载的客户端
         self.client = ClientSession(
-            timeout=ClientTimeout(total=self.cfg.download_timeout)
+            timeout=ClientTimeout(total=self.cfg.network.download_timeout)
         )
 
     async def close(self):
@@ -96,7 +96,7 @@ class Downloader:
         if file_path.exists():
             return file_path
         headers = headers or self.default_headers
-        retries = self.cfg.download_retry_times
+        retries = self.cfg.network.download_retry_times
         for attempt in range(retries + 1):
             try:
                 async with self.client.get(

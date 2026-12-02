@@ -261,7 +261,7 @@ class ZhihuRequestMixin:
                 proxies={"https": self.proxy, "http": self.proxy}
                 if self.proxy
                 else None,
-                timeout=self.cfg.common_timeout,
+                timeout=self.cfg.network.common_timeout,
                 allow_redirects=True,
             )
 

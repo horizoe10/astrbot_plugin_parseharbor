@@ -49,7 +49,7 @@
 3. 完整重启 AstrBot，在插件配置页按需启用平台。
 
 > [!TIP]
-> 从旧版 <code>astrbot_plugin_parser</code> 或 <code>astrbot_plugin_super_parser</code> 升级时，先停用旧插件再安装。Cookies、缓存和拆图记录会自动沿用。
+> 从旧版 <code>astrbot_plugin_parser</code> 或 <code>astrbot_plugin_super_parser</code> 升级时，先停用旧插件再安装。插件配置、Cookies、缓存和拆图记录会自动沿用。
 
 ## 🎛️ 发送开关
 

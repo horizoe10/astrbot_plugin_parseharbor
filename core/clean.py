@@ -24,11 +24,11 @@ class CacheCleaner:
 
         self.register_task()
 
-        logger.info(f"{self.JOBNAME} 已启动，任务周期：{self.cfg.clean_cron}")
+        logger.info(f"{self.JOBNAME} 已启动，任务周期：{self.cfg.maintenance.clean_cron}")
 
     def register_task(self):
         try:
-            self.trigger = CronTrigger.from_crontab(self.cfg.clean_cron)
+            self.trigger = CronTrigger.from_crontab(self.cfg.maintenance.clean_cron)
             self.scheduler.add_job(
                 func=self._clean_plugin_cache,
                 trigger=self.trigger,

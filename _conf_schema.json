@@ -1,202 +1,251 @@
 {
-    "whitelist": {
-        "description": "解析白名单",
-        "hint": "填写会话 ID（发送 /sid 查看）。填写后只有名单内的会话会触发解析，优先于黑名单；留空表示不限制。",
-        "type": "list",
-        "default": []
+    "trigger": {
+        "description": "触发范围",
+        "hint": "决定哪些会话、哪些消息会触发解析。",
+        "type": "object",
+        "collapsed": false,
+        "items": {
+            "whitelist": {
+                "description": "解析白名单",
+                "hint": "填写会话 ID（发送 /sid 查看）。填写后只有名单内的会话会触发解析，优先于黑名单；留空表示不限制。",
+                "type": "list",
+                "default": []
+            },
+            "blacklist": {
+                "description": "解析黑名单",
+                "hint": "名单内的会话不会触发解析。管理员也可以在会话中发送“关闭解析”或“开启解析”，快速加入或移出黑名单。",
+                "type": "list",
+                "default": []
+            },
+            "require_at_in_group": {
+                "description": "群聊需要 @ 机器人",
+                "hint": "开启后，群聊中只有 @ 机器人的消息才会解析。OneBot（aiocqhttp）群聊不受此项限制，由“多 Bot 仲裁”决定由谁解析。",
+                "type": "bool",
+                "default": true
+            },
+            "enable_reply_parse": {
+                "description": "解析引用消息中的链接",
+                "hint": "开启后，当前消息没有链接时，会从被引用的消息中查找链接并解析。不影响 /转gif、/拆图 等引用命令。",
+                "type": "bool",
+                "default": false
+            },
+            "arbiter": {
+                "description": "多 Bot 仲裁",
+                "hint": "同一个群里有多个装了本插件的 Bot 时，通过给消息贴表情抢占，只让一个 Bot 解析，避免重复发送。仅对 OneBot（aiocqhttp）群聊生效；关闭后本 Bot 不参与仲裁，收到链接就直接解析。",
+                "type": "bool",
+                "default": true
+            },
+            "debounce_interval": {
+                "description": "防抖时间（秒）",
+                "hint": "同一会话在这段时间内重复发送的同一链接或同一内容不再解析。设为 0 表示关闭防抖。",
+                "type": "int",
+                "slider": {
+                    "min": 0,
+                    "max": 600,
+                    "step": 10
+                },
+                "default": 300
+            }
+        }
     },
-    "blacklist": {
-        "description": "解析黑名单",
-        "hint": "名单内的会话不会触发解析。管理员也可以在会话中发送“关闭解析”或“开启解析”，快速加入或移出黑名单。",
-        "type": "list",
-        "default": []
+    "delivery": {
+        "description": "发送方式",
+        "hint": "卡片、合并转发和提示消息的全局设置。每个平台的卡片、正文、媒体开关在下方“解析器”中设置。",
+        "type": "object",
+        "collapsed": true,
+        "items": {
+            "media_card_enabled": {
+                "description": "启用媒体卡片",
+                "hint": "卡片总开关。关闭后所有平台都不渲染、不发送卡片；各平台“发送卡片”的设置会保留，重新开启后恢复。",
+                "type": "bool",
+                "default": true
+            },
+            "rendered_image_max_size_mib": {
+                "description": "卡片图片最大大小（MiB）",
+                "hint": "卡片、合成图和 GIF 单张的大小上限，按实际文件大小计算。卡片内容过长时会自动分成多页。",
+                "type": "int",
+                "slider": {
+                    "min": 1,
+                    "max": 100,
+                    "step": 1
+                },
+                "default": 10
+            },
+            "forward_threshold": {
+                "description": "合并转发阈值",
+                "hint": "一次解析产生的消息条数达到此值时，打包成合并转发消息发送。",
+                "type": "int",
+                "slider": {
+                    "min": 0,
+                    "max": 10,
+                    "step": 1
+                },
+                "default": 2
+            },
+            "audio_to_file": {
+                "description": "音频以文件发送",
+                "hint": "开启后音频以文件形式发送；关闭则以语音消息发送。",
+                "type": "bool",
+                "default": true
+            },
+            "show_download_fail_tip": {
+                "description": "提示下载失败的媒体",
+                "hint": "开启后，媒体下载失败或超出大小、时长限制时，会在会话中提示跳过了哪一项。",
+                "type": "bool",
+                "default": true
+            }
+        }
     },
-    "require_at_in_group": {
-        "description": "群聊需要 @ 机器人",
-        "hint": "开启后，群聊中只有 @ 机器人的消息才会解析。OneBot（aiocqhttp）群聊不受此项限制，由“多 Bot 仲裁”决定由谁解析。",
-        "type": "bool",
-        "default": true
+    "network": {
+        "description": "下载与网络",
+        "hint": "代理地址、请求超时和单个资源的大小与时长上限。",
+        "type": "object",
+        "collapsed": true,
+        "items": {
+            "proxy": {
+                "description": "代理地址",
+                "hint": "例如 http://127.0.0.1:7890，留空表示直连。填写后，还需要在对应解析器中开启“使用代理”才会生效。",
+                "type": "string",
+                "default": ""
+            },
+            "source_max_size": {
+                "description": "资源最大大小（MiB）",
+                "hint": "单个视频或音频超过此大小时放弃下载，卡片和正文仍会发送。开启视频压缩时，此值需要大于“压缩后视频最大大小”。",
+                "type": "int",
+                "slider": {
+                    "min": 10,
+                    "max": 500,
+                    "step": 10
+                },
+                "default": 90
+            },
+            "source_max_minute": {
+                "description": "资源最大时长（分钟）",
+                "hint": "视频或音频超过此时长时不下载，卡片和正文仍会发送。",
+                "type": "int",
+                "slider": {
+                    "min": 1,
+                    "max": 60,
+                    "step": 1
+                },
+                "default": 15
+            },
+            "download_timeout": {
+                "description": "下载超时（秒）",
+                "hint": "下载视频、音频等大文件的超时时间。网络较慢或文件较大时可以适当调大。",
+                "type": "int",
+                "slider": {
+                    "min": 10,
+                    "max": 600,
+                    "step": 10
+                },
+                "default": 280
+            },
+            "download_retry_times": {
+                "description": "下载失败重试次数",
+                "hint": "下载失败后最多重试的次数，设为 0 表示不重试。",
+                "type": "int",
+                "slider": {
+                    "min": 0,
+                    "max": 5,
+                    "step": 1
+                },
+                "default": 2
+            },
+            "common_timeout": {
+                "description": "普通请求超时（秒）",
+                "hint": "请求网页和平台接口的超时时间。",
+                "type": "int",
+                "slider": {
+                    "min": 5,
+                    "max": 60,
+                    "step": 1
+                },
+                "default": 15
+            }
+        }
     },
-    "enable_reply_parse": {
-        "description": "解析引用消息中的链接",
-        "hint": "开启后，当前消息没有链接时，会从被引用的消息中查找链接并解析。不影响 /转gif、/拆图 等引用命令。",
-        "type": "bool",
-        "default": false
+    "media": {
+        "description": "媒体处理",
+        "hint": "视频压缩、/转gif 和 /拆图。视频压缩和 /转gif 需要系统已安装 FFmpeg 和 ffprobe。",
+        "type": "object",
+        "collapsed": true,
+        "items": {
+            "video_compress_enabled": {
+                "description": "启用视频压缩",
+                "hint": "视频超过“压缩后视频最大大小”时，先用 FFmpeg 压缩到该大小以内再发送，一次只压缩一个视频。压缩失败时跳过该视频，其他内容照常发送。需要系统已安装 FFmpeg 和 ffprobe。",
+                "type": "bool",
+                "default": false
+            },
+            "video_compress_max_size_mib": {
+                "description": "压缩后视频最大大小（MiB）",
+                "hint": "压缩结果的大小上限，需要小于“资源最大大小”。仅在开启视频压缩时生效。",
+                "type": "int",
+                "slider": {
+                    "min": 1,
+                    "max": 500,
+                    "step": 1
+                },
+                "default": 10,
+                "condition": {
+                    "video_compress_enabled": true
+                }
+            },
+            "video_to_gif_enabled": {
+                "description": "允许 /转gif",
+                "hint": "开启后，用户引用一条视频消息、视频文件或视频链接并发送 /转gif（不区分大小写），Bot 会把视频转成 GIF 发回。GIF 不含声音，同一时间只转换一个。需要系统已安装 FFmpeg 和 ffprobe。",
+                "type": "bool",
+                "default": true
+            },
+            "video_to_gif_max_seconds": {
+                "description": "转 GIF 最长时长（秒）",
+                "hint": "超过此时长的视频不会转换，请先剪短再试。生成的 GIF 受“卡片图片最大大小”限制。",
+                "type": "int",
+                "slider": {
+                    "min": 1,
+                    "max": 120,
+                    "step": 1
+                },
+                "default": 30,
+                "condition": {
+                    "video_to_gif_enabled": true
+                }
+            },
+            "merged_image_split_enabled": {
+                "description": "允许 /拆图",
+                "hint": "开启后，插件发送合成图时会保存原图；在同一会话引用该合成图并发送 /拆图 或 /拆分图片，可以逐张取回原图。图片被平台压缩或缩放后可能无法识别。",
+                "type": "bool",
+                "default": true
+            },
+            "merged_image_split_retention_hours": {
+                "description": "拆图保留时间（小时）",
+                "hint": "合成图原图的保存时长，范围 1–168 小时。过期后无法再拆图。",
+                "type": "int",
+                "slider": {
+                    "min": 1,
+                    "max": 168,
+                    "step": 1
+                },
+                "default": 24,
+                "condition": {
+                    "merged_image_split_enabled": true
+                }
+            }
+        }
     },
-    "arbiter": {
-        "description": "多 Bot 仲裁",
-        "hint": "同一个群里有多个装了本插件的 Bot 时，通过给消息贴表情抢占，只让一个 Bot 解析，避免重复发送。仅对 OneBot（aiocqhttp）群聊生效；关闭后本 Bot 不参与仲裁，收到链接就直接解析。",
-        "type": "bool",
-        "default": true
-    },
-    "debounce_interval": {
-        "description": "防抖时间（秒）",
-        "hint": "同一会话在这段时间内重复发送的同一链接或同一内容不再解析。设为 0 表示关闭防抖。",
-        "type": "int",
-        "slider": {
-            "min": 0,
-            "max": 600,
-            "step": 10
-        },
-        "default": 300
-    },
-    "source_max_size": {
-        "description": "资源最大大小（MiB）",
-        "hint": "单个视频或音频超过此大小时放弃下载，卡片和正文仍会发送。开启视频压缩时，此值需要大于“压缩后视频最大大小”。",
-        "type": "int",
-        "slider": {
-            "min": 10,
-            "max": 500,
-            "step": 10
-        },
-        "default": 90
-    },
-    "source_max_minute": {
-        "description": "资源最大时长（分钟）",
-        "hint": "视频或音频超过此时长时不下载，卡片和正文仍会发送。",
-        "type": "int",
-        "slider": {
-            "min": 1,
-            "max": 60,
-            "step": 1
-        },
-        "default": 15
-    },
-    "download_timeout": {
-        "description": "下载超时（秒）",
-        "hint": "下载视频、音频等大文件的超时时间。网络较慢或文件较大时可以适当调大。",
-        "type": "int",
-        "slider": {
-            "min": 10,
-            "max": 600,
-            "step": 10
-        },
-        "default": 280
-    },
-    "download_retry_times": {
-        "description": "下载失败重试次数",
-        "hint": "下载失败后最多重试的次数，设为 0 表示不重试。",
-        "type": "int",
-        "slider": {
-            "min": 0,
-            "max": 5,
-            "step": 1
-        },
-        "default": 2
-    },
-    "common_timeout": {
-        "description": "普通请求超时（秒）",
-        "hint": "请求网页和平台接口的超时时间。",
-        "type": "int",
-        "slider": {
-            "min": 5,
-            "max": 60,
-            "step": 1
-        },
-        "default": 15
-    },
-    "proxy": {
-        "description": "代理地址",
-        "hint": "例如 http://127.0.0.1:7890，留空表示直连。填写后，还需要在对应解析器中开启“使用代理”才会生效。",
-        "type": "string",
-        "default": ""
-    },
-    "media_card_enabled": {
-        "description": "启用媒体卡片",
-        "hint": "卡片总开关。关闭后所有平台都不渲染、不发送卡片；各平台“发送卡片”的设置会保留，重新开启后恢复。",
-        "type": "bool",
-        "default": true
-    },
-    "rendered_image_max_size_mib": {
-        "description": "卡片图片最大大小（MiB）",
-        "hint": "卡片、合成图和 GIF 单张的大小上限，按实际文件大小计算。卡片内容过长时会自动分成多页。",
-        "type": "int",
-        "slider": {
-            "min": 1,
-            "max": 100,
-            "step": 1
-        },
-        "default": 10
-    },
-    "forward_threshold": {
-        "description": "合并转发阈值",
-        "hint": "一次解析产生的消息条数达到此值时，打包成合并转发消息发送。",
-        "type": "int",
-        "slider": {
-            "min": 0,
-            "max": 10,
-            "step": 1
-        },
-        "default": 2
-    },
-    "audio_to_file": {
-        "description": "音频以文件发送",
-        "hint": "开启后音频以文件形式发送；关闭则以语音消息发送。",
-        "type": "bool",
-        "default": true
-    },
-    "show_download_fail_tip": {
-        "description": "提示下载失败的媒体",
-        "hint": "开启后，媒体下载失败或超出大小、时长限制时，会在会话中提示跳过了哪一项。",
-        "type": "bool",
-        "default": true
-    },
-    "video_compress_enabled": {
-        "description": "启用视频压缩",
-        "hint": "视频超过“压缩后视频最大大小”时，先用 FFmpeg 压缩到该大小以内再发送，一次只压缩一个视频。压缩失败时跳过该视频，其他内容照常发送。需要系统已安装 FFmpeg 和 ffprobe。",
-        "type": "bool",
-        "default": false
-    },
-    "video_compress_max_size_mib": {
-        "description": "压缩后视频最大大小（MiB）",
-        "hint": "压缩结果的大小上限，需要小于“资源最大大小”。仅在开启视频压缩时生效。",
-        "type": "int",
-        "slider": {
-            "min": 1,
-            "max": 500,
-            "step": 1
-        },
-        "default": 10
-    },
-    "video_to_gif_enabled": {
-        "description": "允许 /转gif",
-        "hint": "开启后，用户引用一条视频消息、视频文件或视频链接并发送 /转gif（不区分大小写），Bot 会把视频转成 GIF 发回。GIF 不含声音，同一时间只转换一个。需要系统已安装 FFmpeg 和 ffprobe。",
-        "type": "bool",
-        "default": true
-    },
-    "video_to_gif_max_seconds": {
-        "description": "转 GIF 最长时长（秒）",
-        "hint": "超过此时长的视频不会转换，请先剪短再试。生成的 GIF 受“卡片图片最大大小”限制。",
-        "type": "int",
-        "slider": {
-            "min": 1,
-            "max": 120,
-            "step": 1
-        },
-        "default": 30
-    },
-    "merged_image_split_enabled": {
-        "description": "允许 /拆图",
-        "hint": "开启后，插件发送合成图时会保存原图；在同一会话引用该合成图并发送 /拆图 或 /拆分图片，可以逐张取回原图。图片被平台压缩或缩放后可能无法识别。",
-        "type": "bool",
-        "default": true
-    },
-    "merged_image_split_retention_hours": {
-        "description": "拆图保留时间（小时）",
-        "hint": "合成图原图的保存时长，范围 1–168 小时。过期后无法再拆图。",
-        "type": "int",
-        "slider": {
-            "min": 1,
-            "max": 168,
-            "step": 1
-        },
-        "default": 24
-    },
-    "clean_cron": {
-        "description": "自动清理缓存时间",
-        "hint": "使用 Cron 表达式（分 时 日 月 周），例如 30 2 * * * 表示每天 2:30 清理。留空表示不自动清理。拆图保存的原图按“拆图保留时间”单独清理。",
-        "type": "string",
-        "default": "30 2 * * *"
+    "maintenance": {
+        "description": "缓存清理",
+        "hint": "定时清理下载缓存。",
+        "type": "object",
+        "collapsed": true,
+        "items": {
+            "clean_cron": {
+                "description": "自动清理缓存时间",
+                "hint": "使用 Cron 表达式（分 时 日 月 周），例如 30 2 * * * 表示每天 2:30 清理。留空表示不自动清理。拆图保存的原图按“拆图保留时间”单独清理。",
+                "type": "string",
+                "default": "30 2 * * *"
+            }
+        }
     },
     "parsers_template": {
         "description": "解析器",
@@ -421,7 +470,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -429,37 +478,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "选填。从浏览器复制该平台的整段 Cookie（形如 a=1; b=2）。需要登录、高画质或容易被风控的内容建议填写；留空则以游客身份访问。管理员也可以发送 /登录B站 扫码登录。",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "video_codec_list": {
                         "description": "B站视频编码",
@@ -474,7 +542,10 @@
                             "AVC",
                             "AV1",
                             "HEV"
-                        ]
+                        ],
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "video_quality": {
                         "description": "B站视频分辨率",
@@ -506,13 +577,19 @@
                             "8K 超高清",
                             "AI修复"
                         ],
-                        "default": "_720P"
+                        "default": "_720P",
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "block_pcdn": {
                         "description": "屏蔽 P/MCDN",
                         "hint": "优先使用B站返回的非 PCDN/MCDN 备用节点；所有候选均为此类节点时保留原地址，避免无可用下载地址。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -521,7 +598,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -529,37 +606,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "选填。从浏览器复制该平台的整段 Cookie（形如 a=1; b=2）。需要登录、高画质或容易被风控的内容建议填写；留空则以游客身份访问。",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -568,7 +664,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -576,37 +672,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "选填。从浏览器复制该平台的整段 Cookie（形如 a=1; b=2）。需要登录、高画质或容易被风控的内容建议填写；留空则以游客身份访问。",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -615,7 +730,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": false
                     },
@@ -623,31 +738,47 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "qzone_credential_source": {
                         "description": "QQ空间登录态来源",
@@ -661,19 +792,30 @@
                             "SnowLuma 自动（推荐）",
                             "仅手动 Cookies"
                         ],
-                        "default": "snowluma"
+                        "default": "snowluma",
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "snowluma_http_url": {
                         "description": "SnowLuma OneBot HTTP 地址",
                         "hint": "填写 SnowLuma 的 HTTP API 地址，不是正向 WebSocket 地址。例：http://127.0.0.1:3000",
                         "type": "string",
-                        "default": "http://127.0.0.1:3000"
+                        "default": "http://127.0.0.1:3000",
+                        "condition": {
+                            "enable": true,
+                            "qzone_credential_source": "snowluma"
+                        }
                     },
                     "snowluma_access_token": {
                         "description": "SnowLuma Access Token",
                         "hint": "SnowLuma HTTP API 未配置鉴权时可留空；已配置则填写对应 OneBot access_token。",
                         "type": "string",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true,
+                            "qzone_credential_source": "snowluma"
+                        }
                     },
                     "snowluma_credential_cache_seconds": {
                         "description": "SnowLuma 凭证缓存秒数",
@@ -684,19 +826,29 @@
                             "max": 3600,
                             "step": 30
                         },
-                        "default": 300
+                        "default": 300,
+                        "condition": {
+                            "enable": true,
+                            "qzone_credential_source": "snowluma"
+                        }
                     },
                     "cookies": {
                         "description": "手动 Cookies（备用）",
                         "hint": "选填；SnowLuma 自动获取失败时作为备用。建议包含 uin/p_uin、skey、p_skey。选择“仅手动 Cookies”时直接使用这里。",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_blue_links": {
                         "description": "额外发送动态中的外部链接标题和链接",
                         "hint": "开启后，动态中出现的外部链接会以“标题 + 链接”的文字形式额外发送。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -705,7 +857,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -713,37 +865,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "腾讯元宝 Cookie",
                         "hint": "解析视频号视频必填：登录 yuanbao.tencent.com 后复制其 Cookie 粘贴于此（借元宝登录态换取视频直链）",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -752,7 +923,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -760,37 +931,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "选填。从浏览器复制该平台的整段 Cookie（形如 a=1; b=2）。需要登录、高画质或容易被风控的内容建议填写；留空则以游客身份访问。",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -799,7 +989,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -807,37 +997,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "选填, 小红书部分链接解析有水印, 填充Cookies可去除水印",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -846,7 +1055,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -854,55 +1063,83 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "选填。从浏览器复制该平台的整段 Cookie（形如 a=1; b=2）。需要登录、高画质或容易被风控的内容建议填写；留空则以游客身份访问。",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "show_body_text": {
                         "description": "显示正文内容",
                         "hint": "开启后，小黑盒帖子的正文将作为独立文本消息参与发送或合并转发。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "use_original_image": {
                         "description": "原图模式",
                         "hint": "开启后去掉CDN的imageMogr2压缩参数，获取平台留存的原图（长边约1280）；关闭则发送压缩缩略图，省流量但大图会糊。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "mixed_layout": {
                         "description": "图文混排",
                         "hint": "开启后按原文顺序交错发送文字与图片；关闭则恢复旧排版：先发完全部图片，再统一发文字。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "video_send_mode": {
                         "description": "视频发送模式",
@@ -913,7 +1150,10 @@
                             "none",
                             "first",
                             "all"
-                        ]
+                        ],
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -922,7 +1162,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -930,37 +1170,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "必填! 否则无法解析知乎内容",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -969,7 +1228,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -977,37 +1236,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "选填。从浏览器复制该平台的整段 Cookie（形如 a=1; b=2）。需要登录、高画质或容易被风控的内容建议填写；留空则以游客身份访问。",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -1016,7 +1294,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -1024,37 +1302,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "必填! 同时注意油管Cookie有效期较短",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -1063,7 +1360,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -1071,37 +1368,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "必填",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -1110,7 +1426,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -1118,37 +1434,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "选填。从浏览器复制该平台的整段 Cookie（形如 a=1; b=2）。需要登录、高画质或容易被风控的内容建议填写；留空则以游客身份访问。",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -1157,7 +1492,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -1165,37 +1500,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "选填。从浏览器复制该平台的整段 Cookie（形如 a=1; b=2）。需要登录、高画质或容易被风控的内容建议填写；留空则以游客身份访问。",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -1204,7 +1558,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -1212,37 +1566,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "选填。从浏览器复制该平台的整段 Cookie（形如 a=1; b=2）。需要登录、高画质或容易被风控的内容建议填写；留空则以游客身份访问。",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -1251,7 +1624,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -1259,37 +1632,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "选填。从浏览器复制该平台的整段 Cookie（形如 a=1; b=2）。需要登录、高画质或容易被风控的内容建议填写；留空则以游客身份访问。",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -1298,7 +1690,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -1306,49 +1698,74 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "Cookies",
                         "hint": "选填，登录后可解析展品图集（试阅）",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "show_work_content": {
                         "description": "显示图文正文",
                         "hint": "文字类图文是否显示正文内容。关闭后文字类图文不展示正文。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "text_max_length": {
                         "description": "文字类图文消息最大字数",
                         "hint": "仅文字类图文生效：解析出的文本超过该字数会被截断。图片类图文不限制。0 或不填按默认 100 处理。",
                         "type": "int",
-                        "default": 100
+                        "default": 100,
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -1357,7 +1774,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": false
                     },
@@ -1365,37 +1782,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "metube_url": {
                         "description": "Metube 服务地址",
                         "hint": "如 http://127.0.0.1:8081。若 Metube 部署在反代子路径（URL_PREFIX），需带上路径，如 http://host:8081/metube",
                         "type": "string",
-                        "default": "http://127.0.0.1:8081"
+                        "default": "http://127.0.0.1:8081",
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "video_quality": {
                         "description": "清晰度上限",
@@ -1423,7 +1859,10 @@
                             "360P",
                             "240P"
                         ],
-                        "default": "720"
+                        "default": "720",
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "video_codec": {
                         "description": "目标编码",
@@ -1443,7 +1882,10 @@
                             "AV1",
                             "VP9"
                         ],
-                        "default": "h264"
+                        "default": "h264",
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "video_format": {
                         "description": "目标容器",
@@ -1459,7 +1901,10 @@
                             "自动",
                             "ios"
                         ],
-                        "default": "mp4"
+                        "default": "mp4",
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "wait_timeout": {
                         "description": "管线总超时秒数",
@@ -1470,13 +1915,19 @@
                             "max": 3600,
                             "step": 30
                         },
-                        "default": 600
+                        "default": 600,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "delete_after_fetch": {
                         "description": "取回后删除 Metube 记录",
                         "hint": "默认关闭。开启后，成功取回视频会删除 Metube 下载记录；如果服务启用了 DELETE_FILE_ON_TRASHCAN，还会删除服务端文件。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             },
@@ -1485,7 +1936,7 @@
                 "items": {
                     "enable": {
                         "description": "启用",
-                        "hint": "关闭后不解析该平台的链接，其余设置会保留。",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
                         "type": "bool",
                         "default": true
                     },
@@ -1493,37 +1944,56 @@
                         "description": "发送卡片",
                         "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_text": {
                         "description": "单独发送正文",
                         "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "send_media": {
                         "description": "发送媒体",
                         "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
                         "type": "bool",
-                        "default": true
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "merge_images": {
                         "description": "合并图片",
                         "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
                     },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
                         "type": "bool",
-                        "default": false
+                        "default": false,
+                        "condition": {
+                            "enable": true
+                        }
                     },
                     "cookies": {
                         "description": "微信公众号 Cookies",
                         "hint": "选填。仅填写合法自有登录态；凭据不会写入卡片或普通日志，不能用于绕过验证码和访问控制。",
                         "type": "text",
-                        "default": ""
+                        "default": "",
+                        "condition": {
+                            "enable": true
+                        }
                     }
                 }
             }

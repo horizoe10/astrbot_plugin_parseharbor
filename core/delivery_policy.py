@@ -35,7 +35,7 @@ class DeliveryPolicyResolver:
         except AttributeError as exc:
             raise DeliveryPolicyError(f"平台 {platform} 没有可用配置") from exc
 
-        send_card = bool(self.config.media_card_enabled and item.send_card)
+        send_card = bool(self.config.delivery.media_card_enabled and item.send_card)
         send_text = bool(item.send_text)
         send_media = bool(item.send_media)
         if not (send_card or send_text or send_media):
@@ -50,12 +50,12 @@ class DeliveryPolicyResolver:
             send_media=send_media,
             merge_images=bool(send_media and item.merge_images),
             rendered_image_max_bytes=self.config.rendered_image_max_bytes,
-            compress_video=bool(send_media and self.config.video_compress_enabled),
+            compress_video=bool(send_media and self.config.media.video_compress_enabled),
             video_max_bytes=self.config.video_compress_max_bytes,
             split_merged_image=bool(
                 send_media
                 and item.merge_images
-                and self.config.merged_image_split_enabled
+                and self.config.media.merged_image_split_enabled
             ),
             split_retention_seconds=self.config.split_retention_seconds,
         )

@@ -100,7 +100,7 @@ class VideoToGif:
         try:
             connector = aiohttp.TCPConnector(resolver=resolver, use_dns_cache=False)
             async with aiohttp.ClientSession(connector=connector, trust_env=False,
-                                            timeout=aiohttp.ClientTimeout(total=self.cfg.download_timeout)) as session:
+                                            timeout=aiohttp.ClientTimeout(total=self.cfg.network.download_timeout)) as session:
                 current = url
                 for _ in range(6):
                     validate_media_url(current)
@@ -170,7 +170,7 @@ class VideoToGif:
             raise VideoGifError("无法确认视频画面或时长，已停止转换。请换一个可播放的短视频。") from exc
         if not math.isfinite(duration) or duration <= 0:
             raise VideoGifError("视频时长无效，已停止转换。请换一个可播放的短视频。")
-        limit = min(self.cfg.video_to_gif_max_seconds, self.cfg.max_duration)
+        limit = min(self.cfg.media.video_to_gif_max_seconds, self.cfg.max_duration)
         if duration > limit:
             raise VideoGifError(f"视频超过当前 {limit} 秒的转换上限，未截断原视频。请先剪短后重新引用。")
         if width <= 0 or height <= 0 or width * height > 16_777_216:

@@ -14,7 +14,7 @@ class Debouncer:
 
     def __init__(self, config: PluginConfig):
         self.cfg = config
-        self.interval = self.cfg.debounce_interval
+        self.interval = self.cfg.trigger.debounce_interval
         self._cache: dict[str, dict[str, float]] = {}  # {session: {key: ts}}
         self._inflight: set[tuple[str, str]] = set()
 

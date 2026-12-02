@@ -378,7 +378,7 @@ class WeChatMpParser(BaseParser):
             for _ in range(6):
                 await self._validate_target(current, image=True)
                 async with self.session.get(current, headers=headers, allow_redirects=False,
-                                            timeout=ClientTimeout(total=self.cfg.download_timeout)) as response:
+                                            timeout=ClientTimeout(total=self.cfg.network.download_timeout)) as response:
                     if response.status in {301, 302, 303, 307, 308}:
                         location = response.headers.get("Location")
                         if not location:

@@ -23,7 +23,7 @@ from astrbot.core.platform.sources.aiocqhttp.aiocqhttp_message_event import (
 from .core.arbiter import ArbiterContext, EmojiLikeArbiter
 from .core.clean import CacheCleaner
 from .core.card_payload import CardPayloadExtractor
-from .core.config import PluginConfig
+from .core.config import PluginConfig, migrate_config_file
 from .core.debounce import Debouncer
 from .core.download import Downloader
 from .core.parsers import BaseParser, BilibiliParser
@@ -35,6 +35,9 @@ from .core.utils import extract_json_url
 from .core.video_to_gif import VideoToGif, VideoGifError
 from .core.quoted_video import video_sources
 from .core.data import DynamicContent, VideoContent
+
+# AstrBot 先导入插件模块，再按 _conf_schema.json 加载配置；旧版平铺配置需要在此之前迁移。
+migrate_config_file(Path(__file__).resolve().parent)
 
 
 class ParserPlugin(Star):
@@ -161,7 +164,7 @@ class ParserPlugin(Star):
     async def split_merged_image(self, event: AstrMessageEvent):
         """引用本插件合成页，按清单逐张恢复原图。"""
         event.stop_event()
-        if not self.cfg.merged_image_split_enabled:
+        if not self.cfg.media.merged_image_split_enabled:
             yield event.plain_result(
                 "无法拆分图片：管理员已关闭“允许 /拆图”。Bot 没有尝试切割其他图片。"
             )
@@ -217,10 +220,10 @@ class ParserPlugin(Star):
         """引用一个视频后发送 /转gif，立即转换并返回 GIF 动画。"""
         event.stop_event()
         scope = event.unified_msg_origin
-        if ((self.cfg.whitelist and scope not in self.cfg.whitelist) or scope in self.cfg.blacklist):
+        if ((self.cfg.trigger.whitelist and scope not in self.cfg.trigger.whitelist) or scope in self.cfg.trigger.blacklist):
             await self._send_user_failure(event, "当前会话未允许使用解析功能，未转换视频。请联系管理员开启。")
             return
-        if not self.cfg.video_to_gif_enabled:
+        if not self.cfg.media.video_to_gif_enabled:
             await self._send_user_failure(event, "管理员已关闭“允许 /转gif”，未转换视频。")
             return
         replies = [seg for seg in event.get_messages() if isinstance(seg, Reply)]
@@ -344,11 +347,11 @@ class ParserPlugin(Star):
         umo = event.unified_msg_origin
 
         # 白名单
-        if self.cfg.whitelist and umo not in self.cfg.whitelist:
+        if self.cfg.trigger.whitelist and umo not in self.cfg.trigger.whitelist:
             return
 
         # 黑名单
-        if self.cfg.blacklist and umo in self.cfg.blacklist:
+        if self.cfg.trigger.blacklist and umo in self.cfg.trigger.blacklist:
             return
 
         # 消息链
@@ -360,7 +363,7 @@ class ParserPlugin(Star):
         command_text = "".join(seg.text for seg in chain if isinstance(seg, Plain)).strip()
         if re.fullmatch(r"/?转gif", command_text, flags=re.IGNORECASE):
             return
-        if self.cfg.video_to_gif_enabled:
+        if self.cfg.media.video_to_gif_enabled:
             try:
                 self.sender.video_quotes.remember(
                     umo, getattr(getattr(event, "message_obj", None), "message_id", None), video_sources(chain),
@@ -383,7 +386,7 @@ class ParserPlugin(Star):
             elif isinstance(seg, Plain):
                 mentioned_ids.update(re.findall(r"<@!?([^>\s]+)>", seg.text))
         if (
-            self.cfg.require_at_in_group
+            self.cfg.trigger.require_at_in_group
             and not isinstance(event, AiocqhttpMessageEvent)
             and event.get_message_type() == MessageType.GROUP_MESSAGE
             and self_id not in mentioned_ids
@@ -434,7 +437,7 @@ class ParserPlugin(Star):
 
         # 引用解析
         reply_seg = next((seg for seg in chain if isinstance(seg, Reply)), None)
-        if self.cfg.enable_reply_parse and not explicit_url and reply_seg and reply_seg.chain:
+        if self.cfg.trigger.enable_reply_parse and not explicit_url and reply_seg and reply_seg.chain:
             reply_texts = []
             for seg in reply_seg.chain:
                 if isinstance(seg, Plain):
@@ -464,7 +467,7 @@ class ParserPlugin(Star):
 
         # 仲裁机制
         if (
-            self.cfg.arbiter
+            self.cfg.trigger.arbiter
             and isinstance(event, AiocqhttpMessageEvent)
             and not event.is_private_chat()
         ):
@@ -577,7 +580,7 @@ class ParserPlugin(Star):
     async def parse_and_send(self, event: AstrMessageEvent, url: str) -> bool:
         """遵守会话与输出配置；只有所选内容完整发送才返回 True。"""
         umo = event.unified_msg_origin
-        if (self.cfg.whitelist and umo not in self.cfg.whitelist) or umo in self.cfg.blacklist:
+        if (self.cfg.trigger.whitelist and umo not in self.cfg.trigger.whitelist) or umo in self.cfg.trigger.blacklist:
             return False
         for keyword, pattern in self.key_pattern_list:
             if keyword in url and (matched := pattern.search(url)):
