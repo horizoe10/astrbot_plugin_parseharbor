@@ -60,6 +60,15 @@
                 "type": "bool",
                 "default": true
             },
+            "skip_images_in_card": {
+                "description": "卡片里已有的图片不单独发送",
+                "hint": "开启后，卡片发送成功时，卡片里已经完整显示的图片（文章正文图片、图文内容的图片）不再作为媒体单独发送。视频、音频、动图和网格缩略图对应的原图照常发送；卡片发送失败时照常发送全部图片。引用卡片发送 /取图 可以取回这些图片。",
+                "type": "bool",
+                "default": true,
+                "condition": {
+                    "media_card_enabled": true
+                }
+            },
             "rendered_image_max_size_mib": {
                 "description": "卡片图片最大大小（MiB）",
                 "hint": "卡片、合成图和 GIF 单张的大小上限，按实际文件大小计算。卡片内容过长时会自动分成多页。",
@@ -218,18 +227,21 @@
                 "default": true
             },
             "merged_image_split_retention_hours": {
-                "description": "拆图保留时间（小时）",
-                "hint": "合成图原图的保存时长，范围 1–168 小时。过期后无法再拆图。",
+                "description": "拆图、取图保留时间（小时）",
+                "hint": "合成图和卡片原图的保存时长，范围 1–168 小时。过期后无法再 /拆图 或 /取图。",
                 "type": "int",
                 "slider": {
                     "min": 1,
                     "max": 168,
                     "step": 1
                 },
-                "default": 24,
-                "condition": {
-                    "merged_image_split_enabled": true
-                }
+                "default": 24
+            },
+            "card_image_extract_enabled": {
+                "description": "允许 /取图",
+                "hint": "开启后，插件发送卡片时会保存卡片里完整显示的原图。在同一会话引用卡片并发送 /取图 或 /提取图片，Bot 会把这些图片合成长图发回，只有一张时直接发原图。合成图开启“允许 /拆图”时可以再拆成单张。",
+                "type": "bool",
+                "default": true
             }
         }
     },

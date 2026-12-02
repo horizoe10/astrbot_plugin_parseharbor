@@ -26,6 +26,7 @@ from .core.card_payload import CardPayloadExtractor
 from .core.config import PluginConfig, migrate_config_file
 from .core.debounce import Debouncer
 from .core.download import Downloader
+from .core.image_packer import ImagePacker
 from .core.parsers import BaseParser, BilibiliParser
 from .core.exception import ParseException, error_diagnostic, failure_reason
 from .core.delivery_policy import DeliveryPolicyError
@@ -171,23 +172,39 @@ class ParserPlugin(Star):
 
     @filter.command("拆图", alias=command_aliases("拆图", "拆分图片"))
     async def split_merged_image(self, event: AstrMessageEvent):
-        """引用本插件合成页，按清单逐张恢复原图。"""
+        """引用本插件的合成图或卡片，按清单逐张恢复原图。"""
         event.stop_event()
         if not self.cfg.media.merged_image_split_enabled:
             yield event.plain_result(
                 "无法拆分图片：管理员已关闭“允许 /拆图”。Bot 没有尝试切割其他图片。"
             )
             return
+        async for message in self._restore_quoted_images(event, merge=False):
+            yield message
+
+    @filter.command("取图", alias=command_aliases("取图", "提取图片"))
+    async def extract_card_images(self, event: AstrMessageEvent):
+        """引用本插件发送的卡片，把卡片里的原图合成长图发回。"""
+        event.stop_event()
+        if not self.cfg.media.card_image_extract_enabled:
+            yield event.plain_result("无法提取图片：管理员已关闭“允许 /取图”。")
+            return
+        async for message in self._restore_quoted_images(event, merge=True):
+            yield message
+
+    async def _restore_quoted_images(self, event: AstrMessageEvent, *, merge: bool):
+        """取回引用图片登记的原图。merge 为 True 时（/取图）合成长图发送，否则（/拆图）逐张发送。"""
+        action, command = ("提取图片", "/取图") if merge else ("拆分图片", "/拆图")
         reply = next((seg for seg in event.get_messages() if isinstance(seg, Reply)), None)
         if reply is None:
             yield event.plain_result(
-                "无法拆分图片：这条指令没有引用合成图。\nBot 没有尝试切割其他图片。\n请引用本插件发送的合成图，再发送：\n/拆图"
+                f"无法{action}：这条指令没有引用图片。\n请引用本插件发送的卡片或合成图，再发送：\n{command}"
             )
             return
         quoted = await self._quoted_image_path(reply)
         if quoted is None:
             yield event.plain_result(
-                "无法拆分图片：当前适配器没有提供可读取的引用图片。Bot 没有跨会话搜索或猜测切割，请重新发送原解析链接。"
+                f"无法{action}：当前适配器没有提供可读取的引用图片。Bot 没有跨会话搜索或猜测切割，请重新发送原解析链接。"
             )
             return
         lock = self._split_locks.setdefault(event.unified_msg_origin, asyncio.Lock())
@@ -196,10 +213,10 @@ class ParserPlugin(Star):
         cooldown_key = (event.unified_msg_origin, sender_id)
         now = time.monotonic()
         if now - self._split_cooldowns.get(cooldown_key, 0.0) < 5.0:
-            yield event.plain_result("无法拆分图片：操作过于频繁，请等待 5 秒后再试。")
+            yield event.plain_result(f"无法{action}：操作过于频繁，请等待 5 秒后再试。")
             return
         if lock.locked():
-            yield event.plain_result("无法拆分图片：当前会话已有拆图任务，请等待完成后重试。")
+            yield event.plain_result(f"无法{action}：当前会话已有拆图或取图任务，请等待完成后重试。")
             return
         async with lock:
             self._split_cooldowns[cooldown_key] = now
@@ -207,19 +224,41 @@ class ParserPlugin(Star):
                 match = self.sender.manifests.resolve(event.unified_msg_origin, quoted)
             except LookupError:
                 yield event.plain_result(
-                    "无法拆分图片：引用内容不是本插件生成的可恢复合成图，或已经超过保留时间。\nBot 没有搜索其他会话，也没有进行猜测切割。\n请重新发送原解析链接。"
+                    f"无法{action}：引用内容不是本插件发送的卡片或合成图，或已经超过保留时间。\nBot 没有搜索其他会话，也没有进行猜测切割。\n请重新发送原解析链接。"
                 )
                 return
+            paths = list(match.originals)
+            if merge and len(paths) > 1:
+                try:
+                    pages = await ImagePacker(self.cfg.cache_dir, self.cfg.rendered_image_max_bytes).pack(paths)
+                except Exception as exc:
+                    logger.warning(f"取图合成失败 {error_diagnostic(exc)}")
+                    yield event.plain_result("无法提取图片：图片合成失败。请引用卡片发送 /拆图 逐张取回原图。")
+                    return
+                # 登记合成图，之后引用它发送 /拆图 可以拆回单张。
+                if self.cfg.media.merged_image_split_enabled:
+                    for page in pages:
+                        try:
+                            self.sender.manifests.commit_page(
+                                event.unified_msg_origin, "card_images", page, self.cfg.split_retention_seconds
+                            )
+                        except Exception as exc:
+                            logger.warning(f"取图合成图登记失败，/拆图 将无法识别 {error_diagnostic(exc)}")
+                paths = [page.path for page in pages]
             sent = 0
-            for path in match.originals:
+            for path in paths:
                 try:
                     await event.send(event.chain_result([Image.fromFileSystem(str(path))]))
                     sent += 1
                     await asyncio.sleep(0.5)
                 except Exception:
                     break
-            missing = match.expected - sent
-            if missing:
+            if merge and (sent < len(paths) or len(match.originals) < match.expected):
+                yield event.plain_result(
+                    f"图片没有全部取回：卡片共有 {match.expected} 张图，其中 {match.expected - len(match.originals)} 张原图已失效；"
+                    f"合成图应发 {len(paths)} 张，已发送 {sent} 张。如需全部原图，请重新发送原解析链接。"
+                )
+            elif not merge and (missing := match.expected - sent):
                 yield event.plain_result(
                     f"原图恢复未完全成功：应有 {match.expected} 张，已发送 {sent} 张，缺失 {missing} 张。\nBot 已跳过无法验证的文件；如需全部原图，请重新发送原解析链接。"
                 )

@@ -16,7 +16,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 from astrbot.api import logger
 
 from .config import PluginConfig
-from .data import GraphicsContent, ParseResult, TextContent
+from .data import GraphicsContent, MediaContent, ParseResult, TextContent
 from .document import DividerBlock, HeadingBlock, ImageBlock, LinkInline, ParagraphBlock, block_text, iter_delivery_blocks
 
 # 定义类型变量
@@ -573,6 +573,26 @@ class Renderer:
                     for path in pages:
                         path.unlink(missing_ok=True)
         raise ValueError("没有可渲染内容")
+
+    def card_images(self, result: ParseResult) -> list[MediaContent]:
+        """卡片里完整画出的图片，顺序与卡片一致。
+
+        包括文章正文图片和图文内容的图片，以及转发内容里的这两类图片。
+        网格里的方形缩略图和视频封面不算，它们没有完整显示原图。
+        """
+        if result.document is not None:
+            images: list[MediaContent] = [
+                block.source
+                for block in iter_delivery_blocks(result.document.blocks)
+                if isinstance(block, ImageBlock)
+            ]
+        elif result.video_contents or result.img_contents:
+            images = []
+        else:
+            images = list(result.graphics_contents)
+        if result.repost:
+            images.extend(self.card_images(result.repost))
+        return images
 
     async def _encode_page_under_limit(
         self, image: PILImage, *, index: int, count: int, max_bytes: int

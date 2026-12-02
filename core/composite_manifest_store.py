@@ -107,7 +107,8 @@ class CompositeManifestStore:
         except Exception as exc:
             raise LookupError("引用图片不可解码") from exc
         scope = self._scope(origin)
-        matches: list[RestoreMatch] = []
+        # 同一链接重复解析会登记多份相同的清单；原图序列相同就视为同一张图，取最新一份。
+        matches: dict[tuple[str, ...], tuple[int, RestoreMatch]] = {}
         for manifest in self.manifests.glob("*.json"):
             try:
                 data = json.loads(manifest.read_text(encoding="utf-8"))
@@ -126,12 +127,15 @@ class CompositeManifestStore:
                     path.relative_to(self.root)
                     if path.is_file() and self._hash(path) == item["sha256"]:
                         paths.append(path)
-                matches.append(RestoreMatch(tuple(paths), len(data["originals"])))
+                key = tuple(item["sha256"] for item in data["originals"])
+                created_at = int(data.get("created_at", 0))
+                if key not in matches or created_at >= matches[key][0]:
+                    matches[key] = (created_at, RestoreMatch(tuple(paths), len(data["originals"])))
             except Exception:
                 continue
         if len(matches) != 1:
             raise LookupError("引用内容没有唯一匹配的同会话、未过期合成图")
-        return matches[0]
+        return next(iter(matches.values()))[1]
 
     def clean_expired(self) -> None:
         now = int(time.time())

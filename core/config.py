@@ -234,6 +234,7 @@ class TriggerConfig(ConfigNode):
 
 class DeliveryConfig(ConfigNode):
     media_card_enabled: bool
+    skip_images_in_card: bool
     rendered_image_max_size_mib: int
     forward_threshold: int
     audio_to_file: bool
@@ -256,6 +257,7 @@ class MediaConfig(ConfigNode):
     video_to_gif_max_seconds: int
     merged_image_split_enabled: bool
     merged_image_split_retention_hours: int
+    card_image_extract_enabled: bool
 
 
 class MaintenanceConfig(ConfigNode):

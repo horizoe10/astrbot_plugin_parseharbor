@@ -15,7 +15,7 @@ from .delivery_policy import DeliveryPolicy, DeliveryPolicyResolver
 from .document import DividerBlock, ImageBlock, block_text, iter_delivery_blocks
 from .exception import DownloadException, error_diagnostic
 from .gif_compressor import GifCompressionError, GifCompressor
-from .image_packer import ImagePacker
+from .image_packer import ImagePacker, PackedPage
 from .render import Renderer
 from .video_compressor import VideoCompressionError, VideoCompressor
 from .quoted_video import QuotedVideoStore
@@ -86,9 +86,10 @@ class MessageSender:
                     ordered.append(TextContent(text))
         return ordered
 
-    async def _send_card_phase(self, event: AstrMessageEvent, result: ParseResult, policy: DeliveryPolicy, report: DeliveryReport) -> None:
+    async def _send_card_phase(self, event: AstrMessageEvent, result: ParseResult, policy: DeliveryPolicy, report: DeliveryReport) -> bool:
+        """发送卡片页；全部页都发送成功时返回 True。"""
         if not policy.send_card:
-            return
+            return False
         try:
             pages = await self.renderer.render_card(result, max_bytes=policy.rendered_image_max_bytes)
             if not pages:
@@ -96,7 +97,7 @@ class MessageSender:
         except Exception as exc:
             report.failed = True
             logger.error(f"卡片渲染失败 platform={result.platform.name} {error_diagnostic(exc)}")
-            return
+            return False
         for page in pages:
             try:
                 await event.send(event.chain_result([self._image(page)]))
@@ -104,7 +105,22 @@ class MessageSender:
             except Exception as exc:
                 report.failed = True
                 logger.error(f"卡片发送失败 platform={result.platform.name} {error_diagnostic(exc)}")
-                break
+                return False
+        if self.cfg.media.card_image_extract_enabled:
+            await self._remember_card_images(event, result, pages)
+        return True
+
+    async def _remember_card_images(self, event: AstrMessageEvent, result: ParseResult, pages: list[Path]) -> None:
+        """为每页卡片登记卡片里的原图，引用任意一页发送 /取图 都能取回整张卡片的图片。"""
+        paths = [path for content in self.renderer.card_images(result) if (path := await self._download(content))]
+        if not paths:
+            return
+        for page in pages:
+            try:
+                packed = PackedPage(page, tuple(paths), page.stat().st_size, self.manifests._hash(page))
+                self.manifests.commit_page(event.unified_msg_origin, result.platform.name, packed, self.cfg.split_retention_seconds)
+            except Exception as exc:
+                logger.warning(f"卡片原图登记失败，/取图 将无法识别这张卡片 {error_diagnostic(exc)}")
 
     async def _download(self, content: MediaContent) -> Path | None:
         try:
@@ -130,7 +146,15 @@ class MessageSender:
             logger.warning(f"图片合并失败，已回退原图 platform={result.platform.name} {error_diagnostic(exc)}")
             return [self._image(path) for path in paths]
 
-    async def _build_full_segments(self, event: AstrMessageEvent, result: ParseResult, policy: DeliveryPolicy, report: DeliveryReport) -> list[BaseMessageComponent]:
+    async def _build_full_segments(
+        self,
+        event: AstrMessageEvent,
+        result: ParseResult,
+        policy: DeliveryPolicy,
+        report: DeliveryReport,
+        images_in_card: set[int],
+    ) -> list[BaseMessageComponent]:
+        """images_in_card 是卡片里已完整显示的图片下载任务 id，这些静态图不再单独发送。"""
         segments: list[BaseMessageComponent] = []
         batch: list[tuple[ImageContent, Path]] = []
 
@@ -178,6 +202,8 @@ class MessageSender:
                         report.failed = True
                         report.media_skipped += 1
                         segments.append(Plain("动画图片发送失败：Bot 已尝试保持 GIF 动画压缩，但仍超过大小限制。请打开原链接查看。"))
+                elif id(content.path_task) in images_in_card:
+                    continue
                 else:
                     batch.append((content, path))
             elif isinstance(content, (VideoContent, DynamicContent)):
@@ -222,10 +248,14 @@ class MessageSender:
     async def send_parse_result(self, event: AstrMessageEvent, result: ParseResult, policy: DeliveryPolicy | None = None) -> DeliveryReport:
         policy = policy or self.policy_resolver.resolve(result.platform.name)
         report = DeliveryReport()
-        await self._send_card_phase(event, result, policy, report)
+        card_sent = await self._send_card_phase(event, result, policy, report)
+        # 卡片完整发出后，卡片里已经完整显示的静态图不再单独发送；卡片失败时照常全部发送。
+        images_in_card: set[int] = set()
+        if card_sent and self.cfg.delivery.skip_images_in_card:
+            images_in_card = {id(content.path_task) for content in self.renderer.card_images(result)}
         if policy.send_text or policy.send_media:
             try:
-                segments = await self._build_full_segments(event, result, policy, report)
+                segments = await self._build_full_segments(event, result, policy, report, images_in_card)
                 ordered_from_document = result.document is not None and not result.send_groups
                 if policy.send_text and not ordered_from_document and result.text and not any(
                     isinstance(content, TextContent) and content.text == result.text
