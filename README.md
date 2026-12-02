@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="./logo.png" width="128" alt="超级解析王" />
+<img src="./logo.png" width="128" alt="解析港湾 ParseHarbor" />
 
-# 超级解析王
+# 解析港湾 ParseHarbor
 
 **一条链接，整篇内容 · AstrBot 多平台链接解析插件**
 
@@ -44,12 +44,12 @@
 
 ## 🚀 安装
 
-1. 将 <code>astrbot_plugin_super_parser</code> 目录放入 AstrBot 插件目录（通常是 <code>data/plugins/</code>）。
+1. 将 <code>astrbot_plugin_parseharbor</code> 目录放入 AstrBot 插件目录（通常是 <code>data/plugins/</code>）。
 2. 确保系统已安装 **FFmpeg**，<code>ffmpeg</code> 与 <code>ffprobe</code> 都在 PATH 中。
 3. 完整重启 AstrBot，在插件配置页按需启用平台。
 
 > [!TIP]
-> 从旧版 <code>astrbot_plugin_parser</code> 升级时，先停用旧插件再安装。Cookies、缓存和拆图记录会自动沿用。
+> 从旧版 <code>astrbot_plugin_parser</code> 或 <code>astrbot_plugin_super_parser</code> 升级时，先停用旧插件再安装。Cookies、缓存和拆图记录会自动沿用。
 
 ## 🎛️ 发送开关
 

@@ -1,6 +1,6 @@
 """QQ 空间原媒体接口与 SnowLuma 动态凭证支持。
 
-这里只实现超级解析王需要的只读能力：
+这里只实现解析港湾需要的只读能力：
 - 优先从 SnowLuma OneBot HTTP ``get_credentials`` 动态获取 qzone.qq.com 凭证；
 - SnowLuma 不可用时自动回退插件手动 Cookie；
 - 基于当前 p_skey / SnowLuma csrf_token 调用照片动态与 floatview 接口；
@@ -172,7 +172,7 @@ class SnowLumaCredentialProvider:
             headers["Authorization"] = f"Bearer {self.access_token}"
 
         try:
-            # 本地 SnowLuma HTTP 不继承超级解析王的媒体代理设置。
+            # 本地 SnowLuma HTTP 不继承解析港湾的媒体代理设置。
             async with self.session.post(
                 url,
                 json={"domain": "qzone.qq.com"},

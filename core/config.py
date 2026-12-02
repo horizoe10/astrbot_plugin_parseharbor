@@ -255,8 +255,11 @@ class PluginConfig(ConfigNode):
 
     parsers_template: list[dict[str, Any]]
 
-    _plugin_name = "astrbot_plugin_super_parser"
-    _legacy_plugin_name = "astrbot_plugin_parser"
+    _plugin_name = "astrbot_plugin_parseharbor"
+    _legacy_plugin_names = (
+        "astrbot_plugin_super_parser",
+        "astrbot_plugin_parser",
+    )
 
     def __init__(self, config: AstrBotConfig, context: Context):
         was_local_config = bool(config.get("_parser_template_initialized_v2"))
@@ -302,10 +305,13 @@ class PluginConfig(ConfigNode):
         # ---------- 路径 ----------
         data_root = Path(get_astrbot_plugin_data_path())
         self.data_dir = data_root / self._plugin_name
-        legacy_data_dir = data_root / self._legacy_plugin_name
         # 更名后优先沿用旧数据目录，保留 Cookies、缓存和拆图恢复清单。
-        if not self.data_dir.exists() and legacy_data_dir.exists():
-            self.data_dir = legacy_data_dir
+        if not self.data_dir.exists():
+            for legacy_name in self._legacy_plugin_names:
+                legacy_data_dir = data_root / legacy_name
+                if legacy_data_dir.exists():
+                    self.data_dir = legacy_data_dir
+                    break
         self.plugin_dir = Path(get_astrbot_plugin_path()) / self._plugin_name
         self.cache_dir = self.data_dir / "cache"
         self.cache_dir.mkdir(parents=True, exist_ok=True)
