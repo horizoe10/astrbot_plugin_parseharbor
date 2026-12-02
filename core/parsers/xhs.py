@@ -217,7 +217,7 @@ class XHSParser(BaseParser):
         pattern = r"window\.__INITIAL_STATE__=(.*?)</script>"
         matched = re.search(pattern, html)
         if not matched:
-            raise ParseException("小红书分享链接失效或内容已删除")
+            raise ParseException("小红书分享链接失效或内容已删除", code="removed")
 
         json_str = matched.group(1).replace("undefined", "null")
         return json.loads(json_str)

@@ -12,7 +12,7 @@ from astrbot.api import logger
 from astrbot.api.event import filter
 from astrbot.api.star import Context, Star
 from astrbot.core import AstrBotConfig
-from astrbot.core.message.components import At, Image, Json, Plain, Reply
+from astrbot.core.message.components import At, Forward, Image, Json, Node, Nodes, Plain, Reply
 from astrbot.core.utils.astrbot_path import get_astrbot_temp_path
 from astrbot.core.platform.astr_message_event import AstrMessageEvent
 from astrbot.core.platform.message_type import MessageType
@@ -34,7 +34,7 @@ from .core.sender import MessageSender
 from .core.utils import extract_json_url
 from .core.video_to_gif import VideoToGif, VideoGifError
 from .core.quoted_video import video_sources
-from .core.data import VideoContent
+from .core.data import DynamicContent, VideoContent
 
 
 class ParserPlugin(Star):
@@ -163,7 +163,7 @@ class ParserPlugin(Star):
         event.stop_event()
         if not self.cfg.merged_image_split_enabled:
             yield event.plain_result(
-                "无法拆分图片：管理员已关闭“允许引用合成图拆图”。Bot 没有尝试切割其他图片。"
+                "无法拆分图片：管理员已关闭“允许 /拆图”。Bot 没有尝试切割其他图片。"
             )
             return
         reply = next((seg for seg in event.get_messages() if isinstance(seg, Reply)), None)
@@ -221,7 +221,7 @@ class ParserPlugin(Star):
             await self._send_user_failure(event, "当前会话未允许使用解析功能，未转换视频。请联系管理员开启。")
             return
         if not self.cfg.video_to_gif_enabled:
-            await self._send_user_failure(event, "管理员已关闭“允许引用视频转 GIF”，未转换视频。")
+            await self._send_user_failure(event, "管理员已关闭“允许 /转gif”，未转换视频。")
             return
         replies = [seg for seg in event.get_messages() if isinstance(seg, Reply)]
         if len(replies) != 1:
@@ -238,8 +238,12 @@ class ParserPlugin(Star):
                 if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
                     raise VideoGifError("转换工具不可用。请管理员安装并配置 FFmpeg 和 ffprobe 后重试。")
                 async with asyncio.timeout(600):
-                    source_value = await self._resolve_quoted_video(event, replies[0])
-                    await event.send(event.plain_result("已选中引用的视频，正在转换为无声 GIF，请稍候。"))
+                    source_value, from_recent = await self._resolve_quoted_video(event, replies[0])
+                    await event.send(event.plain_result(
+                        "平台没有提供引用消息的内容，已选中本会话最近发送的视频，正在转换为无声 GIF，请稍候。"
+                        if from_recent else
+                        "已选中引用的视频，正在转换为无声 GIF，请稍候。"
+                    ))
                     jobs = self.cfg.data_dir / "gif_jobs"
                     jobs.mkdir(parents=True, exist_ok=True)
                     with tempfile.TemporaryDirectory(prefix="convert-", dir=jobs) as temp:
@@ -266,14 +270,21 @@ class ParserPlugin(Star):
             if task is not None:
                 self._gif_tasks.discard(task)
 
-    async def _resolve_quoted_video(self, event: AstrMessageEvent, reply: Reply) -> str:
+    async def _resolve_quoted_video(self, event: AstrMessageEvent, reply: Reply) -> tuple[str, bool]:
         candidates = video_sources(reply.chain)
         if not candidates:
             candidates = self.sender.video_quotes.lookup(event.unified_msg_origin, reply.id)
         if len(candidates) == 1:
-            return candidates[0]
+            return candidates[0], False
         if len(candidates) > 1:
             raise VideoGifError("引用中有多个视频，未自动选择。请单独引用想转换的视频消息。")
+        # QQ 官方等平台发送后不返回消息 ID，引用 Bot 的视频时只给出空引用；
+        # 只有引用内容为空或仅是合并转发占位时，才使用本会话最近由插件发出的视频。
+        placeholder_only = all(isinstance(seg, (Forward, Node, Nodes)) for seg in reply.chain or [])
+        if placeholder_only and not (reply.message_str or getattr(reply, "text", "")):
+            recent = self.sender.video_quotes.recent(event.unified_msg_origin)
+            if len(recent) == 1:
+                return recent[0], True
         texts = [seg.text for seg in reply.chain or [] if isinstance(seg, Plain)]
         for seg in reply.chain or []:
             if isinstance(seg, Json):
@@ -294,10 +305,10 @@ class ParserPlugin(Star):
                     contents.extend(group.contents)
                 if result.repost:
                     contents.extend(result.repost.contents)
-                videos = list({id(item): item for item in contents if isinstance(item, VideoContent)}.values())
+                videos = list({id(item): item for item in contents if isinstance(item, (VideoContent, DynamicContent))}.values())
                 if len(videos) != 1:
                     raise VideoGifError("引用链接没有唯一的视频，未进行转换。请引用单个视频消息。")
-                return str(await videos[0].get_path())
+                return str(await videos[0].get_path()), False
         raise VideoGifError("引用链接不属于已启用的视频解析器。请直接上传视频文件后再引用。")
 
     @filter.event_message_type(filter.EventMessageType.ALL)
@@ -452,7 +463,11 @@ class ParserPlugin(Star):
         logger.debug(f"匹配平台入口: {keyword}")
 
         # 仲裁机制
-        if isinstance(event, AiocqhttpMessageEvent) and not event.is_private_chat():
+        if (
+            self.cfg.arbiter
+            and isinstance(event, AiocqhttpMessageEvent)
+            and not event.is_private_chat()
+        ):
             raw = event.message_obj.raw_message
             if not isinstance(raw, dict):
                 logger.warning(f"Unexpected raw_message type: {type(raw)}")
@@ -499,6 +514,10 @@ class ParserPlugin(Star):
             await self._send_user_failure(event, "当前发送配置没有启用有效输出，未进行解析和下载。请管理员检查全局卡片开关及该平台的发送选项。")
         except ParseException as exc:
             # 可预期的平台/内容失败不应冒泡成 AstrBot 的“插件处理函数异常”。
+            if exc.code == "ignored":
+                # 推测性匹配（如消息中的纯数字）没有对应内容时，视为普通消息。
+                logger.debug(f"推测匹配未命中 platform={parser.platform.name}")
+                return
             logger.warning(
                 f"解析失败 platform={parser.platform.name}, "
                 f"{error_diagnostic(exc)}"

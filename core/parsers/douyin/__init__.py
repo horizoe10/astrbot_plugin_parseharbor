@@ -1,10 +1,11 @@
 import re
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 from urllib.parse import urlparse
 
 import msgspec
-from aiohttp import ClientError
+from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar
 
 from astrbot.api import logger
 
@@ -15,8 +16,10 @@ from ..base import (
     Downloader,
     ParseException,
     Platform,
+    classify_http_status,
     handle,
 )
+from .web_note import ac_signature, extract_image_video_ids
 
 if TYPE_CHECKING:
     from ...data import ParseResult
@@ -36,6 +39,11 @@ class DouyinParser(BaseParser):
     TTWID_REGISTER_URL: ClassVar[str] = (
         "https://ttwid.bytedance.com/ttwid/union/register/"
     )
+    WEB_USER_AGENT: ClassVar[str] = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
+    )
+    WEB_PAGE_MAX_BYTES: ClassVar[int] = 8 * 1024 * 1024
 
     def __init__(self, config: PluginConfig, downloader: Downloader):
         super().__init__(config, downloader)
@@ -78,7 +86,6 @@ class DouyinParser(BaseParser):
 
     # https://www.douyin.com/video/7521023890996514083
     # https://www.douyin.com/note/7469411074119322899
-    @handle("", r"(?<![A-Za-z0-9_/=:%?&.-])(?P<vid>\d{18,20})(?!\d)")
     @handle("aweme_id", r"aweme_id[=:/\s]+(?P<vid>\d{10,})")
     @handle("aweme", r"aweme/(?P<vid>\d{10,})")
     @handle("douyin", r"douyin\.com/(?P<ty>video|note)/(?P<vid>\d+)")
@@ -93,18 +100,24 @@ class DouyinParser(BaseParser):
         ty = searched.groupdict().get("ty") or "video"
         vid = searched.group("vid")
         logger.debug(f"[抖音] 解析类型: {ty}, ID: {vid}")
+        # 图集 slides 接口已不再返回数据；笔记分享页包含同样的图片和实况视频。
         if ty == "slides":
-            return await self.parse_slides(vid)
+            ty = "note"
 
         await self.ensure_ttwid()
         share_url = self._build_iesdouyin_url(ty, vid)
         logger.debug(f"[抖音] 使用 canonical share 页解析: {share_url}")
+        return await self.parse_video(share_url, vid)
 
+    # 纯数字作品 ID 只是推测匹配；没有对应作品时按普通消息处理，不向用户报错。
+    @handle("", r"(?<![A-Za-z0-9_/=:%?&.-])(?P<vid>\d{18,20})(?!\d)")
+    async def _parse_bare_id(self, searched: re.Match[str]):
         try:
-            return await self.parse_video(share_url)
+            return await self._parse_douyin(searched)
         except ParseException as e:
-            logger.warning(f"[抖音] canonical share 页解析失败 {share_url}, 错误: {e}")
-            raise ParseException("分享已删除或资源直链提取失败, 请稍后再试") from e
+            if e.code in {"removed", "data_changed"}:
+                raise ParseException("纯数字未对应抖音作品", code="ignored") from e
+            raise
 
     @staticmethod
     def _build_iesdouyin_url(ty: str, vid: str) -> str:
@@ -141,16 +154,19 @@ class DouyinParser(BaseParser):
                 headers=headers,
             ) as resp:
                 if resp.status >= 400:
-                    raise ParseException(f"ttwid register status: {resp.status}")
+                    raise ParseException(
+                        f"ttwid register status: {resp.status}",
+                        code=classify_http_status(resp.status),
+                    )
                 set_cookie_headers = resp.headers.getall("Set-Cookie", [])
                 self.cookiejar.update_from_response(set_cookie_headers)
                 self._set_cookies()
                 body = await resp.json(content_type=None)
         except (ClientError, TimeoutError, ValueError) as e:
-            raise ParseException("ttwid register failed") from e
+            raise ParseException("ttwid register failed", code="network") from e
 
         if not isinstance(body, dict):
-            raise ParseException("ttwid register returned invalid body")
+            raise ParseException("ttwid register returned invalid body", code="data_changed")
 
         if callback_url := body.get("redirect_url"):
             callback_headers = self._sync_headers_for_url(callback_url)
@@ -162,15 +178,18 @@ class DouyinParser(BaseParser):
                     allow_redirects=False,
                 ) as resp:
                     if resp.status >= 400:
-                        raise ParseException(f"ttwid callback status: {resp.status}")
+                        raise ParseException(
+                            f"ttwid callback status: {resp.status}",
+                            code=classify_http_status(resp.status),
+                        )
                     set_cookie_headers = resp.headers.getall("Set-Cookie", [])
                     self.cookiejar.update_from_response(set_cookie_headers)
                     self._set_cookies()
             except (ClientError, TimeoutError) as e:
-                raise ParseException("ttwid callback failed") from e
+                raise ParseException("ttwid callback failed", code="network") from e
 
         if not self._has_ttwid():
-            raise ParseException("ttwid register returned no cookie")
+            raise ParseException("ttwid register returned no cookie", code="access_limited")
 
     async def parse_with_redirect(self, url: str) -> "ParseResult":
         """先重定向再解析，并更新 cookies"""
@@ -191,19 +210,25 @@ class DouyinParser(BaseParser):
                 logger.debug(f"[抖音] 重定向到: {redirect_url}")
 
         if redirect_url == url:
-            raise ParseException(f"无法重定向 URL: {url}")
+            raise ParseException("短链接没有跳转目标", code="link_invalid")
 
         keyword, searched = self.search_url(redirect_url)
         return await self.parse(keyword, searched)
 
-    async def parse_video(self, url: str):
+    async def parse_video(self, url: str, aweme_id: str | None = None):
         await self.ensure_ttwid()
         share_headers = self._sync_headers_for_url(url)
         async with self.session.get(
             url, headers=share_headers, allow_redirects=False
         ) as resp:
+            if resp.status in (301, 302, 303, 307, 308):
+                # 分享页跳走通常意味着作品不存在或被限制访问。
+                raise ParseException(f"share page redirect {resp.status}", code="removed")
             if resp.status != 200:
-                raise ParseException(f"status: {resp.status}")
+                raise ParseException(
+                    f"share page status: {resp.status}",
+                    code=classify_http_status(resp.status),
+                )
             text = await resp.text()
             set_cookie_headers = resp.headers.getall("Set-Cookie", [])
             self.cookiejar.update_from_response(set_cookie_headers)
@@ -217,7 +242,9 @@ class DouyinParser(BaseParser):
 
         if not matched or not matched.group(1):
             logger.debug("[抖音] 未在HTML中找到 window._ROUTER_DATA")
-            raise ParseException("can't find _ROUTER_DATA in html")
+            if any(token in text for token in ("验证码", "captcha", "verify", "安全验证")):
+                raise ParseException("share page requires verification", code="access_limited")
+            raise ParseException("can't find _ROUTER_DATA in html", code="data_changed")
 
         logger.debug("[抖音] 成功提取 window._ROUTER_DATA")
 
@@ -227,22 +254,31 @@ class DouyinParser(BaseParser):
             matched.group(1).strip(), type=RouterData
         ).video_data
         logger.debug(
-            f"[抖音] 解析成功 - 作者: {video_data.author.nickname}, 描述: {video_data.desc[:50]}..."
+            f"[抖音] 解析成功 - 作者: {video_data.author.nickname}, 描述: {(video_data.desc or '')[:50]}..."
         )
         # 使用新的简洁构建方式
         contents = []
 
         # 添加图片内容
-        if image_urls := video_data.image_urls:
-            logger.debug(f"[抖音] 检测到图文内容，图片数量: {len(image_urls)}")
-            contents.extend(
-                self.create_image_contents(image_urls, headers=self.ios_headers)
-            )
+        if entries := video_data.image_entries:
+            logger.debug(f"[抖音] 检测到图文内容，图片数量: {len(entries)}")
+            entries = await self._attach_web_image_videos(entries, aweme_id)
+            media_headers = self._build_media_headers("https://www.douyin.com/")
+            # 动图/实况图按原位置以视频发送，静态图片保持原样。
+            for image_url, dynamic_url in entries:
+                if dynamic_url:
+                    contents.extend(
+                        self.create_dynamic_contents([dynamic_url], headers=media_headers)
+                    )
+                elif image_url:
+                    contents.extend(
+                        self.create_image_contents([image_url], headers=self.ios_headers)
+                    )
 
         # 添加视频内容
         elif video_data.video:
             cover_url = video_data.cover_url
-            duration = video_data.video.duration if video_data.video else 0
+            duration = int(video_data.video.duration) if video_data.video else 0
             logger.debug(f"[抖音] 检测到视频内容，时长: {duration}秒")
             video_headers = self._build_media_headers(url)
             video_url = None
@@ -270,7 +306,7 @@ class DouyinParser(BaseParser):
         )
 
         return self.result(
-            title=video_data.desc,
+            title=video_data.desc or None,
             author=author,
             contents=contents,
             timestamp=video_data.create_time,
@@ -281,6 +317,83 @@ class DouyinParser(BaseParser):
         return (
             f"https://aweme.snssdk.com/aweme/v1/play/?video_id={video_id}&ratio={ratio}"
         )
+
+    async def _attach_web_image_videos(
+        self,
+        entries: list[tuple[str | None, str | None]],
+        aweme_id: str | None,
+    ) -> list[tuple[str | None, str | None]]:
+        """分享页只给静态帧时，从网页版笔记页补齐每张动图的视频地址。"""
+        if not aweme_id or any(dynamic for _, dynamic in entries):
+            return entries
+        try:
+            video_ids = await self._fetch_web_image_video_ids(aweme_id)
+        except (ParseException, ClientError, TimeoutError) as e:
+            logger.warning(f"[抖音] 网页版动图数据获取失败，按静态图片发送: {e}")
+            return entries
+        if len(video_ids) != len(entries):
+            logger.warning(
+                f"[抖音] 网页版图片数量 {len(video_ids)} 与分享页 {len(entries)} 不一致，按静态图片发送"
+            )
+            return entries
+        if dynamic_count := sum(1 for video_id in video_ids if video_id):
+            logger.debug(f"[抖音] 网页版补齐动图视频 {dynamic_count} 个")
+        return [
+            (image_url, self._build_play_url(video_id, "720p") if video_id else None)
+            for (image_url, _), video_id in zip(entries, video_ids)
+        ]
+
+    async def _fetch_web_image_video_ids(self, aweme_id: str) -> list[str | None]:
+        url = f"https://www.douyin.com/note/{aweme_id}"
+        # 独立的无 Cookie 会话：残留的校验 Cookie 会让后续请求被要求验证码。
+        async with ClientSession(
+            proxy=self.proxy,
+            timeout=ClientTimeout(total=self.cfg.common_timeout),
+            cookie_jar=DummyCookieJar(),
+        ) as session:
+            html, nonce = await self._fetch_web_note(session, url)
+            try:
+                return extract_image_video_ids(html, aweme_id)
+            except ParseException:
+                if not nonce:
+                    raise
+            # 首次访问只返回匿名校验页，按页面下发的 nonce 计算签名后重新请求。
+            signature = ac_signature(url, nonce, self.WEB_USER_AGENT, int(time.time()))
+            html, _ = await self._fetch_web_note(
+                session, url, cookie=f"__ac_nonce={nonce}; __ac_signature={signature}"
+            )
+            return extract_image_video_ids(html, aweme_id)
+
+    async def _fetch_web_note(
+        self, session: ClientSession, url: str, cookie: str | None = None
+    ) -> tuple[str, str | None]:
+        headers = {
+            "User-Agent": self.WEB_USER_AGENT,
+            "Referer": "https://www.douyin.com/",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9",
+        }
+        if cookie:
+            headers["Cookie"] = cookie
+        async with session.get(url, headers=headers, allow_redirects=False) as resp:
+            if resp.status != 200:
+                raise ParseException(
+                    f"web note page status: {resp.status}",
+                    code=classify_http_status(resp.status),
+                )
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in resp.content.iter_chunked(64 * 1024):
+                total += len(chunk)
+                if total > self.WEB_PAGE_MAX_BYTES:
+                    raise ParseException("web note page too large", code="data_changed")
+                chunks.append(chunk)
+            raw = b"".join(chunks)
+            nonce = resp.cookies.get("__ac_nonce")
+            logger.debug(
+                f"[抖音] 网页版笔记页响应 {len(raw)} 字节，匿名校验: {'是' if nonce else '否'}"
+            )
+            return raw.decode("utf-8", "replace"), nonce.value if nonce else None
 
     def _build_media_headers(self, referer: str) -> dict[str, str]:
         headers = self.ios_headers.copy()
@@ -335,58 +448,3 @@ class DouyinParser(BaseParser):
             except ValueError:
                 return 0
         return 0
-
-    async def parse_slides(self, video_id: str):
-        url = "https://www.iesdouyin.com/web/api/v2/aweme/slidesinfo/"
-        params = {
-            "aweme_ids": f"[{video_id}]",
-            "request_source": "200",
-        }
-        logger.debug(f"[抖音] 请求参数: {params}")
-        async with self.session.get(
-            url, params=params, headers=self.android_headers
-        ) as resp:
-            logger.debug(f"[抖音] 幻灯片API响应状态码: {resp.status}")
-            resp.raise_for_status()
-            # 从响应中提取 Set-Cookie 并更新
-            set_cookie_headers = resp.headers.getall("Set-Cookie", [])
-            self.cookiejar.update_from_response(set_cookie_headers)
-            self._set_cookies()
-
-            from .slides import SlidesInfo
-
-            response_text = await resp.read()
-            logger.debug(f"[抖音] 幻灯片API响应体大小: {len(response_text)} 字节")
-            slides_data = msgspec.json.decode(
-                response_text, type=SlidesInfo
-            ).aweme_details[0]
-        logger.debug(
-            f"[抖音] 幻灯片解析成功 - 作者: {slides_data.name}, 描述: {slides_data.desc[:50]}..."
-        )
-        contents = []
-
-        # 添加图片内容
-        if image_urls := slides_data.image_urls:
-            logger.debug(f"[抖音] 检测到幻灯片图片，数量: {len(image_urls)}")
-            contents.extend(
-                self.create_image_contents(image_urls, headers=self.android_headers)
-            )
-
-        # 添加动态内容
-        if dynamic_urls := slides_data.dynamic_urls:
-            logger.debug(f"[抖音] 检测到幻灯片动态效果，数量: {len(dynamic_urls)}")
-            contents.extend(
-                self.create_dynamic_contents(dynamic_urls, headers=self.android_headers)
-            )
-
-        # 构建作者
-        author = self.create_author(
-            slides_data.name, slides_data.avatar_url, headers=self.android_headers
-        )
-
-        return self.result(
-            title=slides_data.desc,
-            author=author,
-            contents=contents,
-            timestamp=slides_data.create_time,
-        )

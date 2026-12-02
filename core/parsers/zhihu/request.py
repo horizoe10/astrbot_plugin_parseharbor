@@ -84,15 +84,15 @@ class ZhihuRequestMixin:
         if saw_challenge:
             if self.mycfg.cookies:
                 raise ParseException(
-                    "知乎抓取失败：当前 cookies 可能失效，或请求仍被风控拦截"
+                    "知乎抓取失败：当前 cookies 可能失效，或请求仍被风控拦截", code="access_limited"
                 )
-            raise ParseException("知乎抓取失败：站点返回反爬挑战页，请配置有效 cookies")
+            raise ParseException("知乎抓取失败：站点返回反爬挑战页，请配置有效 cookies", code="access_limited")
 
         if saw_login:
             if self.mycfg.cookies:
-                raise ParseException("知乎抓取失败：当前 cookies 可能失效，或权限不足")
+                raise ParseException("知乎抓取失败：当前 cookies 可能失效，或权限不足", code="login_required")
             raise ParseException(
-                "知乎抓取失败：当前请求被引导到登录页，请配置有效 cookies"
+                "知乎抓取失败：当前请求被引导到登录页，请配置有效 cookies", code="login_required"
             )
 
         if saw_invalid_target or saw_initial_data:
@@ -192,15 +192,15 @@ class ZhihuRequestMixin:
         if saw_challenge or saw_forbidden:
             if self.mycfg.cookies:
                 raise ParseException(
-                    "知乎抓取失败：当前 cookies 可能失效，或请求仍被风控拦截"
+                    "知乎抓取失败：当前 cookies 可能失效，或请求仍被风控拦截", code="access_limited"
                 )
-            raise ParseException("知乎抓取失败：站点返回反爬挑战页，请配置有效 cookies")
+            raise ParseException("知乎抓取失败：站点返回反爬挑战页，请配置有效 cookies", code="access_limited")
 
         if saw_login:
             if self.mycfg.cookies:
-                raise ParseException("知乎抓取失败：当前 cookies 可能失效，或权限不足")
+                raise ParseException("知乎抓取失败：当前 cookies 可能失效，或权限不足", code="login_required")
             raise ParseException(
-                "知乎抓取失败：当前请求被引导到登录页，请配置有效 cookies"
+                "知乎抓取失败：当前请求被引导到登录页，请配置有效 cookies", code="login_required"
             )
 
         if saw_invalid_target or saw_json_payload:

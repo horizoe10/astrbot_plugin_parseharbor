@@ -5,6 +5,11 @@ from typing import ClassVar
 from urllib.parse import urlparse
 
 from bilibili_api import request_settings, select_client
+from bilibili_api.exceptions import (
+    ArgsException,
+    NetworkException,
+    ResponseCodeException,
+)
 from bilibili_api.opus import Opus
 from bilibili_api.video import Video, VideoCodecs, VideoQuality
 from msgspec import convert
@@ -19,6 +24,7 @@ from ..base import (
     BaseParser,
     Downloader,
     ParseException,
+    classify_http_status,
     handle,
 )
 from .login import BilibiliLogin
@@ -62,6 +68,30 @@ def _select_stream_url(stream, filter_pcdn: bool) -> str:
     return clean_urls[0] if clean_urls else original_url
 
 
+# B站接口错误码 → 用户可理解的失败分类
+_REMOVED_CODES = {-404, 62002, 62004, 62012, 4101131, 4101147, 19002003}
+_RATE_LIMITED_CODES = {-352, -412, -509, -799, -1200}
+_LOGIN_CODES = {-101, -403, 87007, 87008}
+
+
+def _translate_bilibili_error(exc: Exception) -> ParseException | None:
+    if isinstance(exc, ResponseCodeException):
+        if exc.code in _REMOVED_CODES:
+            code = "removed"
+        elif exc.code in _RATE_LIMITED_CODES:
+            code = "rate_limited"
+        elif exc.code in _LOGIN_CODES:
+            code = "login_required"
+        else:
+            code = "parse_failed"
+        return ParseException(f"B站接口返回 {exc.code}", code=code)
+    if isinstance(exc, NetworkException):
+        return ParseException(f"B站请求状态 {exc.status}", code=classify_http_status(exc.status))
+    if isinstance(exc, ArgsException):
+        return ParseException("B站链接参数无效", code="removed")
+    return None
+
+
 class BilibiliParser(BaseParser):
     # 平台信息
     platform: ClassVar[Platform] = Platform(name="bilibili", display_name="B站")
@@ -85,6 +115,15 @@ class BilibiliParser(BaseParser):
         ]
         self.login = BilibiliLogin(config)
 
+    async def parse(self, keyword: str, searched: Match[str]):
+        try:
+            return await super().parse(keyword, searched)
+        except Exception as exc:
+            translated = _translate_bilibili_error(exc)
+            if translated is None:
+                raise
+            raise translated from exc
+
     async def strict_title_lookup(self, title: str) -> str:
         """仅在卡片无可靠跳转时使用；严格规范化后必须唯一。"""
         def normalize(value: str) -> str:
@@ -98,7 +137,9 @@ class BilibiliParser(BaseParser):
             headers=self.headers,
         ) as response:
             if response.status >= 400:
-                raise ParseException("B站标题反查请求失败")
+                raise ParseException(
+                    "B站标题反查请求失败", code=classify_http_status(response.status)
+                )
             payload = await response.json()
         candidates = []
         wanted = normalize(title)
@@ -137,7 +178,7 @@ class BilibiliParser(BaseParser):
         page = int(searched.group("page_num") or 1)
         _, a_url = await self.extract_download_urls(bvid=bvid, page_index=page - 1)
         if not a_url:
-            raise ParseException("未找到音频链接")
+            raise ParseException("未找到音频链接", code="removed")
         audio = self.create_audio_content(a_url)
         return self.result(
             title=f"BiliBili_audio_{bvid}",
@@ -157,6 +198,82 @@ class BilibiliParser(BaseParser):
 
         return await self.parse_video(avid=avid, page_num=page_num)
 
+    # 拜年纪、稍后再看、播放列表等页面通过 bvid 参数指向具体视频
+    @handle(
+        "bvid=",
+        r"bilibili\.com/[^\s]*?[?&]bvid=(?P<bvid>BV[0-9a-zA-Z]{10})",
+    )
+    async def _parse_bvid_param(self, searched: Match[str]):
+        return await self.parse_video(bvid=str(searched.group("bvid")))
+
+    @handle(
+        "/bangumi/play/",
+        r"bilibili\.com/bangumi/play/(?P<kind>ep|ss)(?P<id>\d+)",
+    )
+    async def _parse_bangumi(self, searched: Match[str]):
+        """解析番剧/影视：单集按对应视频解析，整季生成简介卡片。"""
+        kind, sid = searched.group("kind"), searched.group("id")
+        query = "ep_id" if kind == "ep" else "season_id"
+        async with self.session.get(
+            "https://api.bilibili.com/pgc/view/web/season",
+            params={query: sid},
+            headers=self.headers,
+        ) as response:
+            if response.status >= 400:
+                raise ParseException(
+                    f"番剧信息请求状态 {response.status}",
+                    code=classify_http_status(response.status),
+                )
+            payload = await response.json(content_type=None)
+        season = payload.get("result") if isinstance(payload, dict) else None
+        if payload.get("code") != 0 or not isinstance(season, dict):
+            raise ParseException(f"番剧接口返回 {payload.get('code')}", code="removed")
+
+        season_title = str(season.get("title") or "")
+        if kind == "ep":
+            episode = next(
+                (
+                    ep for ep in season.get("episodes") or []
+                    if str(ep.get("ep_id") or ep.get("id")) == sid and ep.get("bvid")
+                ),
+                None,
+            )
+            if episode is None:
+                raise ParseException("番剧单集没有对应视频", code="removed")
+            result = await self.parse_video(bvid=str(episode["bvid"]))
+            show_title = str(episode.get("show_title") or episode.get("long_title") or "")
+            result.title = " ".join(part for part in (season_title, show_title) if part) or result.title
+            result.url = f"https://www.bilibili.com/bangumi/play/ep{sid}"
+            return result
+
+        contents: list[MediaContent] = []
+        if cover := season.get("cover"):
+            contents.append(
+                ImageContent(
+                    self.downloader.download_img(
+                        str(cover), headers=self.headers, proxy=self.proxy
+                    )
+                )
+            )
+        episodes = season.get("episodes") or []
+        rating = (season.get("rating") or {}).get("score")
+        stats = [f"共 {len(episodes)} 集" if episodes else "", f"评分 {rating}" if rating else ""]
+        evaluate = str(season.get("evaluate") or "").strip()
+        text = "\n".join(part for part in (" · ".join(s for s in stats if s), evaluate) if part)
+        up_info = season.get("up_info") or {}
+        author = (
+            self.create_author(str(up_info["uname"]), up_info.get("avatar"))
+            if up_info.get("uname")
+            else None
+        )
+        return self.result(
+            url=f"https://www.bilibili.com/bangumi/play/ss{sid}",
+            title=season_title or None,
+            text=text or None,
+            author=author,
+            contents=contents,
+        )
+
     @handle("/dynamic/", r"bilibili\.com/dynamic/(?P<dynamic_id>\d+)")
     @handle("t.bili", r"t\.bilibili\.com/(?P<dynamic_id>\d+)")
     async def _parse_dynamic(self, searched: Match[str]):
@@ -164,7 +281,7 @@ class BilibiliParser(BaseParser):
         dynamic_id = int(searched.group("dynamic_id"))
         return await self.parse_dynamic(dynamic_id)
 
-    @handle("live.bili", r"live\.bilibili\.com/(?P<room_id>\d+)")
+    @handle("live.bili", r"live\.bilibili\.com/(?:h5/|blanc/)?(?P<room_id>\d+)")
     async def _parse_live(self, searched: Match[str]):
         """解析直播信息"""
         room_id = int(searched.group("room_id"))
@@ -342,7 +459,7 @@ class BilibiliParser(BaseParser):
 
         opus_info = await bili_opus.get_info()
         if not isinstance(opus_info, dict):
-            raise ParseException("获取图文动态信息失败")
+            raise ParseException("获取图文动态信息失败", code="data_changed")
         # 转换为结构体
         opus_data = convert(opus_info, OpusItem)
         logger.debug(f"opus_data: {opus_data}")
@@ -442,7 +559,7 @@ class BilibiliParser(BaseParser):
         fav_dict = await get_video_favorite_list_content(fav_id)
 
         if fav_dict["medias"] is None:
-            raise ParseException("收藏夹内容为空, 或被风控")
+            raise ParseException("收藏夹内容为空, 或被风控", code="access_limited")
 
         favdata = convert(fav_dict, FavData)
 

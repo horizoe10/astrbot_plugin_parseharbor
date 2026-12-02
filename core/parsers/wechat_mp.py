@@ -39,6 +39,9 @@ class WeChatMpParser(BaseParser):
     MAX_BLOCKS = 500
     MAX_IMAGES = 100
     MAX_PIXELS = 40_000_000
+    # 微信人机验证页没有可见提示文字，只能通过页面脚本识别。
+    VERIFY_MARKERS = ("secitptpage/template/verify", "cap_appid", "环境异常", "访问频繁", "验证码", "去验证")
+    _MIGRATION = re.compile(r"""transferTargetLink\s*=\s*['"]([^'"]+)['"]""")
     PAGE_USER_AGENT = (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
@@ -58,9 +61,26 @@ class WeChatMpParser(BaseParser):
         url = self._normalize_url(searched.group(0).rstrip(".,，。)"))
         try:
             body, final_url = await self._fetch(url)
+            # 原账号迁移后，旧链接只剩跳转页；跟随一次到新账号的同一文章。
+            if target := self._migration_target(body):
+                logger.info("公众号已迁移，读取迁移后的文章")
+                body, final_url = await self._fetch(target)
         except (ClientError, OSError, TimeoutError) as exc:
             raise ParseException("公众号请求失败", code="network") from exc
         return self._parse_html(body, final_url)
+
+    @classmethod
+    def _migration_target(cls, body: bytes) -> str | None:
+        text = body.decode("utf-8", errors="replace")
+        if "账号已迁移" not in text and "公众号已迁移" not in text:
+            return None
+        matched = cls._MIGRATION.search(text)
+        if not matched:
+            return None
+        target = html.unescape(matched.group(1)).strip()
+        if target.startswith("http://"):
+            target = "https://" + target[len("http://"):]
+        return cls._normalize_url(target)
 
     @classmethod
     def _normalize_url(cls, url: str) -> str:
@@ -100,6 +120,9 @@ class WeChatMpParser(BaseParser):
                     target = response.headers.get("Location")
                     if not target:
                         raise ParseException("重定向缺少目标", code="network")
+                    if "captcha" in urlparse(target).path:
+                        # 微信对非微信客户端的部分链接要求人机验证，插件不绕过验证。
+                        raise ParseException("微信要求人机验证", code="access_limited")
                     current = self._normalize_url(urljoin(current, target))
                     continue
                 if response.status >= 400:
@@ -130,10 +153,11 @@ class WeChatMpParser(BaseParser):
                 return self._document_result(document)
 
         page_text = soup.get_text(" ", strip=True)
+        raw_text = body.decode("utf-8", errors="replace")
         # 无有效正文时先区分访问限制，不以页面摘要冒充正文。
-        if any(token in page_text for token in ("验证码", "访问频繁", "环境异常", "请登录")):
+        if "请登录" in page_text or any(token in raw_text for token in self.VERIFY_MARKERS):
             raise ParseException("微信验证或访问限制", code="access_limited")
-        if any(token in page_text for token in ("已被发布者删除", "违规无法查看", "内容不存在")):
+        if any(token in page_text for token in ("已被发布者删除", "违规无法查看", "内容不存在", "原账号已回收")):
             raise ParseException("微信内容不可见", code="removed")
         result = self._parse_static_article_data(soup, url)
         if result is not None:
@@ -141,11 +165,20 @@ class WeChatMpParser(BaseParser):
         raise ParseException("完整页面缺少正文结构", code="missing_content")
 
     def _document_result(self, document: RichDocument):
-        leaves = list(iter_delivery_blocks(document.blocks))
-        images = sum(isinstance(block, ImageBlock) for block in leaves)
-        if len(leaves) > self.MAX_BLOCKS or images > self.MAX_IMAGES:
-            raise ParseException("文章块或图片数超限", code="response_too_large")
-        logger.info(f"公众号结构已解析 kind={document.source_kind} blocks={len(leaves)} images={images}")
+        # 超长文章保留开头部分并提示查看原文，避免整篇失败。
+        kept, leaves, images = [], 0, 0
+        for block in document.blocks:
+            block_leaves = list(iter_delivery_blocks([block]))
+            block_images = sum(isinstance(leaf, ImageBlock) for leaf in block_leaves)
+            if leaves + len(block_leaves) > self.MAX_BLOCKS or images + block_images > self.MAX_IMAGES:
+                kept.append(ParagraphBlock([TextInline("（原文较长，后续内容已省略，请打开原文查看）")]))
+                logger.info(f"公众号正文已截断 kept_blocks={leaves} kept_images={images}")
+                break
+            kept.append(block)
+            leaves += len(block_leaves)
+            images += block_images
+        document.blocks = kept
+        logger.info(f"公众号结构已解析 kind={document.source_kind} blocks={leaves} images={images}")
         return self.result(
             url=document.source_url, title=document.title, document=document,
             author=self.create_author(document.author) if document.author else None,
@@ -246,10 +279,11 @@ class WeChatMpParser(BaseParser):
 
         def flush():
             if pending:
-                out.append(ParagraphBlock(list(pending)))
+                paragraph = ParagraphBlock(list(pending))
+                # 微信排版常用空段落和 <br> 留白，不计为正文块。
+                if block_text(paragraph).strip():
+                    out.append(paragraph)
                 pending.clear()
-            if len(out) > self.MAX_BLOCKS:
-                raise ParseException("正文块过多", code="response_too_large")
 
         for child in parent.children:
             if isinstance(child, Comment):

@@ -7,7 +7,8 @@ from pathlib import Path
 from re import Match, Pattern, compile
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
-from aiohttp import ClientError, ClientSession, ClientTimeout
+import msgspec
+from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 from typing_extensions import Unpack
 
 from ..config import ParserItem, PluginConfig
@@ -33,6 +34,30 @@ HandlerFunc = Callable[[T, Match[str]], Coroutine[Any, Any, ParseResult]]
 KeyPatterns = list[tuple[str, Pattern[str]]]
 
 _KEY_PATTERNS = "_key_patterns"
+
+
+def classify_http_status(status: int) -> str:
+    """把平台 HTTP 状态转换为面向用户的失败分类。"""
+    if status in {404, 410}:
+        return "removed"
+    if status in {401}:
+        return "login_required"
+    if status in {403, 412, 429}:
+        return "rate_limited"
+    return "network"
+
+
+def translate_parser_error(exc: Exception) -> ParseException | None:
+    """把各平台共有的数据结构变化和网络失败归类；未知异常保持原样以便排查。"""
+    if isinstance(exc, ParseException):
+        return None
+    if isinstance(exc, (msgspec.ValidationError, msgspec.DecodeError, KeyError, IndexError)):
+        return ParseException("平台数据结构不符合预期", code="data_changed")
+    if isinstance(exc, ClientResponseError):
+        return ParseException(f"平台请求状态 {exc.status}", code=classify_http_status(exc.status))
+    if isinstance(exc, (ClientError, TimeoutError, ConnectionError)):
+        return ParseException("平台请求失败", code="network")
+    return None
 
 
 # 注册处理器装饰器
@@ -142,7 +167,13 @@ class BaseParser:
         Raises:
             ParseException: 解析失败时抛出
         """
-        return await self._handlers[keyword](self, searched)
+        try:
+            return await self._handlers[keyword](self, searched)
+        except Exception as exc:
+            translated = translate_parser_error(exc)
+            if translated is None:
+                raise
+            raise translated from exc
 
     async def parse_with_redirect(
         self,
@@ -153,7 +184,7 @@ class BaseParser:
         redirect_url = await self.get_redirect_url(url, headers=headers or self.headers)
 
         if redirect_url == url:
-            raise ParseException(f"无法重定向 URL: {url}")
+            raise ParseException("短链接没有跳转目标", code="link_invalid")
 
         keyword, searched = self.search_url(redirect_url)
         return await self.parse(keyword, searched)
@@ -166,7 +197,7 @@ class BaseParser:
                 continue
             if searched := pattern.search(url):
                 return keyword, searched
-        raise ParseException(f"无法匹配 {url}")
+        raise ParseException("跳转目标不是支持的页面类型", code="unsupported_page")
 
     @classmethod
     def result(cls, **kwargs: Unpack[ParseResultKwargs]) -> ParseResult:

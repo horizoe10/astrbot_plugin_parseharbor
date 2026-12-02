@@ -1126,7 +1126,7 @@ class QZoneParser(BaseParser):
         soup = BeautifulSoup(html, "html.parser")
         feed = soup.select_one('.feed[data-hook="info-detail"]')
         if not isinstance(feed, Tag):
-            raise ParseException("未找到 QQ 空间公开动态")
+            raise ParseException("未找到 QQ 空间公开动态", code="removed")
 
         script_video = cls._extract_script_video(html, page_url)
 

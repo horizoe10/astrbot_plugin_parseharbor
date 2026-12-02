@@ -118,7 +118,7 @@ class ShipinhaoParser(BaseParser):
             self.PARSE_URL, json=payload, headers=headers
         ) as resp:
             if resp.status == 401:
-                raise ParseException("元宝 Cookie 已失效，请重新登录并更新 Cookie")
+                raise ParseException("元宝 Cookie 已失效，请重新登录并更新 Cookie", code="login_required")
             if resp.status >= 400:
                 raise ClientError(f"元宝解析接口 {resp.status} {resp.reason}")
             data: dict[str, Any] = await resp.json()
@@ -131,7 +131,7 @@ class ShipinhaoParser(BaseParser):
         export_id = export_id or result.get("wx_export_id") or ""
 
         if not export_id:
-            raise ParseException("元宝未返回视频号 eid，可能是链接失效或非视频内容")
+            raise ParseException("元宝未返回视频号 eid，可能是链接失效或非视频内容", code="removed")
         return token, export_id
 
     # ---------------- Step 2: get_feed_info 拿视频直链 ----------------

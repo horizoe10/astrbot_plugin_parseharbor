@@ -66,7 +66,7 @@ class TwitterParser(BaseParser):
         html_content = resp.get("data")
 
         if html_content is None:
-            raise ParseException("解析失败, 数据为空")
+            raise ParseException("解析失败, 数据为空", code="removed")
 
         return self.parse_twitter_html(html_content)
 

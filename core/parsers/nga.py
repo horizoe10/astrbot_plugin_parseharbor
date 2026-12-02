@@ -13,7 +13,7 @@ from ..config import PluginConfig
 from ..cookie import CookieJar
 from ..download import Downloader
 from ..exception import ParseException
-from .base import BaseParser, Platform, handle
+from .base import BaseParser, Platform, classify_http_status, handle
 
 
 class NGAParser(BaseParser):
@@ -90,18 +90,21 @@ class NGAParser(BaseParser):
                             resp = retry_resp
                             if resp.status != 200:
                                 raise ParseException(
-                                    f"仍无法获取页面, HTTP {resp.status}"
+                                    f"仍无法获取页面, HTTP {resp.status}",
+                                    code=classify_http_status(resp.status),
                                 )
 
             except ClientError as e:
-                raise ParseException(f"请求失败: {e}")
+                raise ParseException(f"请求失败: {e}", code="network") from e
 
         if resp.status != 200:
-            raise ParseException(f"无法获取页面, HTTP {resp.status}")
+            raise ParseException(
+                f"无法获取页面, HTTP {resp.status}", code=classify_http_status(resp.status)
+            )
 
         # 简单识别是否需要登录或被拦截
         if "需要" in html and ("登录" in html or "请登录" in html):
-            raise ParseException("页面可能需要登录后访问")
+            raise ParseException("页面可能需要登录后访问", code="login_required")
 
         # 使用 BeautifulSoup 解析 HTML
         soup = BeautifulSoup(html, "html.parser")

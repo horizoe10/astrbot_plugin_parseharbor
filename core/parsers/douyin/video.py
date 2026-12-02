@@ -8,11 +8,11 @@ from ..base import ParseException
 
 
 class Avatar(Struct):
-    url_list: list[str]
+    url_list: list[str] = field(default_factory=list)
 
 
 class Author(Struct):
-    nickname: str
+    nickname: str = ""
     avatar_thumb: Avatar | None = None
     avatar_medium: Avatar | None = None
 
@@ -23,30 +23,39 @@ class PlayAddr(Struct):
 
 
 class Cover(Struct):
-    url_list: list[str]
+    url_list: list[str] = field(default_factory=list)
 
 
 class Video(Struct):
-    play_addr: PlayAddr
-    cover: Cover
-    duration: int
+    play_addr: PlayAddr = field(default_factory=PlayAddr)
+    cover: Cover | None = None
+    duration: int | float = 0
 
 
 class Image(Struct):
     video: Video | None = None
-    url_list: list[str] = field(default_factory=list)
+    url_list: list[str] | None = None
 
 
 class VideoData(Struct):
-    create_time: int
-    author: Author
-    desc: str
+    create_time: int = 0
+    author: Author = field(default_factory=Author)
+    desc: str | None = ""
     images: list[Image] | None = None
     video: Video | None = None
 
     @property
-    def image_urls(self) -> list[str]:
-        return [choice(image.url_list) for image in self.images] if self.images else []
+    def image_entries(self) -> list[tuple[str | None, str | None]]:
+        """按原顺序返回每张图片的 (静态图地址, 动图视频地址)。"""
+        return [
+            (
+                choice(image.url_list) if image.url_list else None,
+                choice(image.video.play_addr.url_list)
+                if image.video and image.video.play_addr.url_list
+                else None,
+            )
+            for image in self.images or []
+        ]
 
     @property
     def video_url(self) -> str | None:
@@ -71,24 +80,25 @@ class VideoData(Struct):
 
     @property
     def cover_url(self) -> str | None:
-        return choice(self.video.cover.url_list) if self.video else None
+        if self.video and self.video.cover and self.video.cover.url_list:
+            return choice(self.video.cover.url_list)
+        return None
 
     @property
     def avatar_url(self) -> str | None:
-        if avatar := self.author.avatar_thumb:
-            return choice(avatar.url_list)
-        elif avatar := self.author.avatar_medium:
-            return choice(avatar.url_list)
+        for avatar in (self.author.avatar_thumb, self.author.avatar_medium):
+            if avatar and avatar.url_list:
+                return choice(avatar.url_list)
         return None
 
 
 class VideoInfoRes(Struct):
-    item_list: list[VideoData] = field(default_factory=list)
+    item_list: list[VideoData] | None = None
 
     @property
     def video_data(self) -> VideoData:
-        if len(self.item_list) == 0:
-            raise ParseException("can't find data in videoInfoRes")
+        if not self.item_list:
+            raise ParseException("can't find data in videoInfoRes", code="removed")
         return choice(self.item_list)
 
 
@@ -114,5 +124,6 @@ class RouterData(Struct):
         elif page := self.loader_data.note_page:
             return page.video_info_res.video_data
         raise ParseException(
-            "can't find video_(id)/page or note_(id)/page in router data"
+            "can't find video_(id)/page or note_(id)/page in router data",
+            code="data_changed",
         )

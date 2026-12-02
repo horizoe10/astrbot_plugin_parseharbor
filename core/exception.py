@@ -35,10 +35,14 @@ def failure_reason(exc: Exception) -> str:
     reasons = {
         "response_too_large": "平台返回的内容超过下载安全上限",
         "empty_response": "平台返回了空响应",
-        "access_limited": "微信要求验证或限制了此次访问，请在微信中确认原文可访问后再试",
-        "removed": "原文已删除或不再公开",
+        "access_limited": "平台要求人机验证或限制了此次访问，请稍后再试；如持续出现，请管理员更新该平台 Cookies",
+        "rate_limited": "请求过于频繁，平台暂时限制了访问，请稍后再试",
+        "login_required": "该内容需要登录或额外权限才能查看，请管理员在插件配置中更新该平台 Cookies",
+        "removed": "原文不存在、已删除或仅作者可见",
         "missing_content": "已读取完整页面，但未找到支持的正文结构，请将链接反馈给管理员",
-        "unsupported_page": "这种微信页面暂不支持全文解析，请打开原文查看",
+        "unsupported_page": "这种页面暂不支持解析，请打开原文查看",
+        "link_invalid": "短链接已失效或无法跳转，请发送完整链接后重试",
+        "data_changed": "平台返回的数据格式与插件预期不一致，可能是平台接口已更新，请将链接反馈给管理员",
         "invalid_static_data": "页面静态数据格式不受支持，请将链接反馈给管理员",
         "unsafe_target": "链接或重定向目标未通过安全校验",
         "image_invalid": "图片不完整、不可解码或像素超出安全上限",
@@ -96,3 +100,4 @@ class RedirectException(DownloadException):
 
     def __init__(self):
         super().__init__("媒体链接重定向时出现异常")
+        self.code = "link_invalid"

@@ -9,7 +9,7 @@ from ..config import PluginConfig
 from ..cookie import CookieJar
 from ..data import Platform
 from ..download import Downloader
-from .base import BaseParser, ParseException, handle
+from .base import BaseParser, ParseException, classify_http_status, handle
 
 
 class KuaiShouParser(BaseParser):
@@ -38,21 +38,23 @@ class KuaiShouParser(BaseParser):
         real_url = await self.get_redirect_url(url, headers=self.ios_headers)
 
         if len(real_url) <= 0:
-            raise ParseException("failed to get location url from url")
+            raise ParseException("failed to get location url from url", code="link_invalid")
 
         # /fw/long-video/ 返回结果不一样, 统一替换为 /fw/photo/ 请求
         real_url = real_url.replace("/fw/long-video/", "/fw/photo/")
 
         async with self.session.get(real_url, headers=self.ios_headers) as resp:
             if resp.status >= 400:
-                raise ParseException(f"获取页面失败 {resp.status}")
+                raise ParseException(
+                    f"获取页面失败 {resp.status}", code=classify_http_status(resp.status)
+                )
             response_text = await resp.text()
 
         pattern = r"window\.INIT_STATE\s*=\s*(.*?)</script>"
         matched = re.search(pattern, response_text)
 
         if not matched:
-            raise ParseException("failed to parse video JSON info from HTML")
+            raise ParseException("failed to parse video JSON info from HTML", code="data_changed")
 
         json_str = matched.group(1).strip()
         init_state = msgspec.json.decode(json_str, type=KuaishouInitState)
@@ -60,7 +62,7 @@ class KuaiShouParser(BaseParser):
             (d.photo for d in init_state.values() if d.photo is not None), None
         )
         if photo is None:
-            raise ParseException("window.init_state don't contains videos or pics")
+            raise ParseException("window.init_state don't contains videos or pics", code="removed")
 
         # 简洁的构建方式
         contents = []

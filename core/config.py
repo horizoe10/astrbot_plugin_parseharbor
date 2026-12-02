@@ -242,7 +242,6 @@ class PluginConfig(ConfigNode):
     merged_image_split_retention_hours: int
 
     audio_to_file: bool
-    single_heavy_render_card: bool
     forward_threshold: int
 
     show_download_fail_tip: bool
@@ -394,23 +393,27 @@ class PluginConfig(ConfigNode):
 
     def _validate_v2(self) -> None:
         if type(self.video_to_gif_enabled) is not bool:
-            raise ValueError("“允许引用视频转 GIF”必须为开关")
+            raise ValueError("“允许 /转gif”必须为开关")
         if type(self.video_to_gif_max_seconds) is not int or not 1 <= self.video_to_gif_max_seconds <= 120:
-            raise ValueError("“视频转 GIF 最长时长（秒）”必须在 1 到 120 之间")
+            raise ValueError("“转 GIF 最长时长（秒）”必须在 1 到 120 之间")
         if not 1 <= self.rendered_image_max_size_mib <= 100:
-            raise ValueError("“渲染图片最大大小（MiB）”必须在 1 到 100 之间")
-        if not 1 <= self.video_compress_max_size_mib <= 500:
-            raise ValueError("“压缩后视频最大大小（MiB）”必须在 1 到 500 之间")
-        if self.video_compress_max_size_mib >= self.source_max_size:
-            raise ValueError(
-                "“压缩后视频最大大小”必须小于“资源最大大小”，否则源视频会在压缩前被下载限制拦截"
-            )
-        if not 1 <= self.merged_image_split_retention_hours <= 168:
-            raise ValueError("“合成图可拆分保留时间（小时）”必须在 1 到 168 之间")
-        for item in self.parser:
-            if item.name in self.parser.enabled_platforms() and not (item.send_card or item.send_text or item.send_media):
+            raise ValueError("“卡片图片最大大小（MiB）”必须在 1 到 100 之间")
+        # 压缩上限只在开启视频压缩时参与校验，关闭时不应阻止插件加载。
+        if self.video_compress_enabled:
+            if not 1 <= self.video_compress_max_size_mib <= 500:
+                raise ValueError("“压缩后视频最大大小（MiB）”必须在 1 到 500 之间")
+            if self.video_compress_max_size_mib >= self.source_max_size:
                 raise ValueError(
-                    "已启用解析器的“发送卡片”“单独发送正文”“发送媒体”至少开启一项"
+                    "“压缩后视频最大大小”必须小于“资源最大大小”，否则源视频会在压缩前被下载限制拦截"
+                )
+        if not 1 <= self.merged_image_split_retention_hours <= 168:
+            raise ValueError("“拆图保留时间（小时）”必须在 1 到 168 之间")
+        enabled = set(self.parser.enabled_platforms())
+        for item in self.parser:
+            # 单个平台没有任何输出时只提示该平台，不影响其他平台加载。
+            if item.name in enabled and not (item.send_card or item.send_text or item.send_media):
+                logger.warning(
+                    f"[config] 解析器 {item.name} 的“发送卡片”“单独发送正文”“发送媒体”均已关闭，该平台链接会提示配置错误"
                 )
 
     @staticmethod

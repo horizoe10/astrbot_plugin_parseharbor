@@ -229,9 +229,9 @@ class AllcppParser(BaseParser):
                 text = (await read_bounded_response(resp, 8 * 1024 * 1024)).decode(resp.charset or "utf-8", errors="replace")
                 data = json.loads(text) if text.strip() else None
         except (ClientError, TimeoutError, ValueError):
-            raise ParseException(f"图文 {wid} 不存在或已删除")
+            raise ParseException(f"图文 {wid} 不存在或已删除", code="removed")
         if not isinstance(data, dict) or not data.get("id"):
-            raise ParseException(f"图文 {wid} 不存在或已删除")
+            raise ParseException(f"图文 {wid} 不存在或已删除", code="removed")
         return data
 
     def _parse_page(self, html_text: str) -> dict[str, Any]:

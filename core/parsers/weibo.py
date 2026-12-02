@@ -21,7 +21,7 @@ from ..document import (
     TextInline,
 )
 from ..download import Downloader
-from .base import BaseParser, ParseException, Platform, handle
+from .base import BaseParser, ParseException, Platform, classify_http_status, handle
 
 
 class WeiBoParser(BaseParser):
@@ -316,14 +316,20 @@ class WeiBoParser(BaseParser):
             if resp.status != 200:
                 if resp.status in (403, 418):
                     raise ParseException(
-                        f"被风控拦截（{resp.status}），可尝试更换 UA/Referer 或稍后重试"
+                        f"被风控拦截（{resp.status}），可尝试更换 UA/Referer 或稍后重试",
+                        code="rate_limited",
                     )
-                raise ParseException(f"获取数据失败 {resp.status} {resp.reason}")
+                raise ParseException(
+                    f"获取数据失败 {resp.status} {resp.reason}",
+                    code=classify_http_status(resp.status),
+                )
 
             ctype = resp.headers.get("content-type", "")
             if "application/json" not in ctype:
+                # 未登录访客或风控时微博返回 HTML 页面
                 raise ParseException(
-                    f"获取数据失败 content-type is not application/json (got: {ctype})"
+                    f"获取数据失败 content-type is not application/json (got: {ctype})",
+                    code="access_limited",
                 )
             # 响应体必须在 aiohttp 上下文生命周期内读取。
             raw_body = await resp.read()

@@ -3,7 +3,7 @@
 import time
 from collections import OrderedDict
 
-from astrbot.core.message.components import File, Video
+from astrbot.core.message.components import File, Node, Nodes, Video
 
 from .video_to_gif import VideoGifError
 
@@ -43,6 +43,10 @@ class QuotedVideoStore:
 
     def __init__(self):
         self._entries = OrderedDict()
+        # 会话最近成功发送的视频；用于平台不返回发送回执、引用内容又为空的情况。
+        self._recent: dict[str, tuple[float, tuple[str, ...]]] = {}
+
+    RECENT_SECONDS = 1800
 
     def remember(self, scope: str, message_id, sources: list[str]) -> None:
         if not message_id or not sources:
@@ -65,12 +69,33 @@ class QuotedVideoStore:
         entry = self._entries.get((scope, str(message_id)))
         return list(entry[1]) if entry else []
 
+    def recent(self, scope: str) -> list[str]:
+        entry = self._recent.get(scope)
+        if not entry or time.monotonic() - entry[0] > self.RECENT_SECONDS:
+            return []
+        return list(entry[1])
+
     def remember_sent(self, scope: str, receipt, component) -> None:
-        if not isinstance(component, Video):
+        # 合并转发里的视频同样记录，便于引用整条转发消息时定位。
+        if isinstance(component, Nodes):
+            videos = [item for node in component.nodes for item in (node.content or []) if isinstance(item, Video)]
+        elif isinstance(component, Node):
+            videos = [item for item in (component.content or []) if isinstance(item, Video)]
+        elif isinstance(component, Video):
+            videos = [component]
+        else:
+            videos = []
+        if not videos:
             return
+        sources = video_sources(videos)
+        if sources:
+            self._recent[scope] = (time.monotonic(), tuple(sources))
+            if len(self._recent) > 256:
+                oldest = min(self._recent, key=lambda key: self._recent[key][0])
+                self._recent.pop(oldest, None)
         if isinstance(receipt, dict):
             payload = receipt.get("data") if isinstance(receipt.get("data"), dict) else receipt
             message_id = payload.get("message_id") or payload.get("id")
         else:
             message_id = getattr(receipt, "message_id", None) or getattr(receipt, "id", None)
-        self.remember(scope, message_id, video_sources([component]))
+        self.remember(scope, message_id, sources)
