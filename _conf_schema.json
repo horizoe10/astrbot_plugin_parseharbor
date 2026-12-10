@@ -48,6 +48,74 @@
             }
         }
     },
+    "quota": {
+        "description": "解析限额",
+        "hint": "按小时、天、周、月分别限制每个用户的解析次数，按发消息的用户计数，与会话无关。只统计成功发送的链接解析，/转gif、/拆图、/取图等指令不计数。",
+        "type": "object",
+        "collapsed": true,
+        "items": {
+            "enabled": {
+                "description": "启用解析限额",
+                "hint": "开启后，用户在某个时段内的解析次数达到上限时，Bot 不再解析其链接，并提示恢复时间（每个时段只提示一次）。",
+                "type": "bool",
+                "default": false
+            },
+            "hourly_limit": {
+                "description": "每小时解析次数上限",
+                "hint": "每个用户每小时最多解析的次数，0 表示不限制。按自然时段计算，每个整点重置，时区跟随 AstrBot 的时区设置。",
+                "type": "int",
+                "default": 0,
+                "condition": {
+                    "enabled": true
+                }
+            },
+            "daily_limit": {
+                "description": "每天解析次数上限",
+                "hint": "每个用户每天最多解析的次数，0 表示不限制。按自然时段计算，每天 0 点重置，时区跟随 AstrBot 的时区设置。",
+                "type": "int",
+                "default": 0,
+                "condition": {
+                    "enabled": true
+                }
+            },
+            "weekly_limit": {
+                "description": "每周解析次数上限",
+                "hint": "每个用户每周最多解析的次数，0 表示不限制。按自然时段计算，每周一 0 点重置，时区跟随 AstrBot 的时区设置。",
+                "type": "int",
+                "default": 0,
+                "condition": {
+                    "enabled": true
+                }
+            },
+            "monthly_limit": {
+                "description": "每月解析次数上限",
+                "hint": "每个用户每月最多解析的次数，0 表示不限制。按自然时段计算，每月 1 日 0 点重置，时区跟随 AstrBot 的时区设置。",
+                "type": "int",
+                "default": 0,
+                "condition": {
+                    "enabled": true
+                }
+            },
+            "exempt_users": {
+                "description": "限额白名单",
+                "hint": "填写用户 ID（在会话中发送 /sid，看 UID 一行），也可以写成“平台ID:UID”只豁免某个平台上的该用户。名单内的用户不受解析限额影响。这里填的是用户，与“触发范围”里填写会话 ID（UMO）的“解析白名单”不同。",
+                "type": "list",
+                "default": [],
+                "condition": {
+                    "enabled": true
+                }
+            },
+            "exempt_admins": {
+                "description": "管理员不受限额",
+                "hint": "开启后，AstrBot 管理员（WebUI 中设置的管理员 ID）视为在限额白名单内。",
+                "type": "bool",
+                "default": true,
+                "condition": {
+                    "enabled": true
+                }
+            }
+        }
+    },
     "delivery": {
         "description": "发送方式",
         "hint": "卡片、合并转发和提示消息的全局设置。每个平台的卡片、正文、媒体开关在下方“解析器”中设置。",

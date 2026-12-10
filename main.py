@@ -30,6 +30,7 @@ from .core.image_packer import ImagePacker
 from .core.parsers import BaseParser, BilibiliParser
 from .core.exception import ParseException, error_diagnostic, failure_reason
 from .core.delivery_policy import DeliveryPolicyError
+from .core.quota import ParseQuota, QuotaExceeded
 from .core.render import Renderer
 from .core.sender import MessageSender
 from .core.utils import extract_json_url
@@ -60,6 +61,8 @@ class ParserPlugin(Star):
         self.downloader = Downloader(self.cfg)
         # 防抖器
         self.debouncer = Debouncer(self.cfg)
+        # 解析限额
+        self.quota = ParseQuota(self.cfg)
         # 仲裁器
         self.arbiter = EmojiLikeArbiter()
         # 消息发送器
@@ -549,7 +552,11 @@ class ParserPlugin(Star):
         parser = self.parser_map[keyword]
         success = False
         reserved_resource = None
+        quota_ticket = None
+        # 只有发送阶段正常结束才算一次解析，其余提前结束的路径都撤销计数。
+        quota_counted = False
         try:
+            quota_ticket = self.quota.reserve(event)
             policy = self.sender.policy_resolver.resolve(parser.platform.name)
             # 解析
             parse_res = await parser.parse(keyword, searched)
@@ -563,7 +570,12 @@ class ParserPlugin(Star):
 
             # 发送
             report = await self.sender.send_parse_result(event, parse_res, policy)
+            quota_counted = True
             success = report.complete
+        except QuotaExceeded as exc:
+            if exc.notice is not None:
+                await self._send_user_failure(event, exc.notice)
+            return
         except DeliveryPolicyError as exc:
             logger.warning(f"发送配置无有效输出 platform={parser.platform.name} {error_diagnostic(exc)}")
             await self._send_user_failure(event, "当前发送配置没有启用有效输出，未进行解析和下载。请管理员检查全局卡片开关及该平台的发送选项。")
@@ -592,6 +604,8 @@ class ParserPlugin(Star):
                 "请稍后重试；如果持续失败，请管理员携带同一时间段的插件日志反馈。",
             )
         finally:
+            if not quota_counted:
+                self.quota.release(quota_ticket)
             self.debouncer.finish_link(umo, link, success)
             if reserved_resource is not None:
                 self.debouncer.finish_resource(umo, reserved_resource, success)
@@ -637,10 +651,22 @@ class ParserPlugin(Star):
         for keyword, pattern in self.key_pattern_list:
             if keyword in url and (matched := pattern.search(url)):
                 parser = self.parser_map[keyword]
-                policy = self.sender.policy_resolver.resolve(parser.platform.name)
-                result = await parser.parse(keyword, matched)
-                report = await self.sender.send_parse_result(event, result, policy)
-                return report.complete
+                try:
+                    quota_ticket = self.quota.reserve(event)
+                except QuotaExceeded as exc:
+                    if exc.notice is not None:
+                        await self._send_user_failure(event, exc.notice)
+                    return False
+                quota_counted = False
+                try:
+                    policy = self.sender.policy_resolver.resolve(parser.platform.name)
+                    result = await parser.parse(keyword, matched)
+                    report = await self.sender.send_parse_result(event, result, policy)
+                    quota_counted = True
+                    return report.complete
+                finally:
+                    if not quota_counted:
+                        self.quota.release(quota_ticket)
         raise ValueError("未匹配到支持的解析器")
 
     @filter.llm_tool(name="parse_media_url")
@@ -653,7 +679,7 @@ class ParserPlugin(Star):
         """
         try:
             complete = await self.parse_and_send(event, url)
-            return "链接解析成功并已发送" if complete else "本次未完整发送，可能受会话配置限制或部分媒体处理失败；请查看会话提示，不要声称已全部发送。"
+            return "链接解析成功并已发送" if complete else "本次未完整发送，可能受会话配置限制、解析限额限制或部分媒体处理失败；请查看会话提示，不要声称已全部发送。"
         except Exception as exc:
             logger.warning(f"外部链接解析失败 {error_diagnostic(exc)}")
             return "链接解析失败：" + failure_reason(exc)
