@@ -264,6 +264,16 @@ class MaintenanceConfig(ConfigNode):
     clean_cron: str
 
 
+class QuotaConfig(ConfigNode):
+    enabled: bool
+    hourly_limit: int
+    daily_limit: int
+    weekly_limit: int
+    monthly_limit: int
+    exempt_users: list[str]
+    exempt_admins: bool
+
+
 # 配置页分组与组内字段。旧版配置中的同名平铺字段会被迁移到对应分组。
 CONFIG_GROUP_KEYS: dict[str, tuple[str, ...]] = {
     "trigger": (
@@ -303,6 +313,7 @@ CONFIG_GROUP_KEYS: dict[str, tuple[str, ...]] = {
 
 class PluginConfig(ConfigNode):
     trigger: TriggerConfig
+    quota: QuotaConfig
     delivery: DeliveryConfig
     network: NetworkConfig
     media: MediaConfig
@@ -331,8 +342,9 @@ class PluginConfig(ConfigNode):
         self.admins_id = self.context.get_config().get("admins_id", [])
 
         # ---------- 内置配置 ----------
-        self.emoji_cdn = "https://cdn.jsdelivr.net/npm/emoji-datasource-facebook@14.0.0/img/facebook/64/"
-        self.emoji_style = "FACEBOOK"  # 可选：APPLE、FACEBOOK、GOOGLE、TWITTER
+        # apilmoji 按「地址/表情?style=风格」请求，需要能按表情字符直接返回图片的 CDN。
+        self.emoji_cdn = "https://emojicdn.elk.sh"
+        self.emoji_style = "facebook"  # 可选：apple、facebook、google、twitter 等
 
         # ---------- 派生字段 ----------
         self.proxy = self.network.proxy or None
@@ -447,6 +459,18 @@ class PluginConfig(ConfigNode):
                 )
         if not 1 <= media.merged_image_split_retention_hours <= 168:
             raise ValueError("“拆图保留时间（小时）”必须在 1 到 168 之间")
+        quota_limits = {
+            "hourly_limit": "每小时解析次数上限",
+            "daily_limit": "每天解析次数上限",
+            "weekly_limit": "每周解析次数上限",
+            "monthly_limit": "每月解析次数上限",
+        }
+        for key, label in quota_limits.items():
+            value = getattr(self.quota, key)
+            if type(value) is not int:
+                raise ValueError(f"“{label}”必须为整数")
+            if value < 0:
+                raise ValueError(f"“{label}”不能小于 0")
         enabled = set(self.parser.enabled_platforms())
         for item in self.parser:
             # 单个平台没有任何输出时只提示该平台，不影响其他平台加载。

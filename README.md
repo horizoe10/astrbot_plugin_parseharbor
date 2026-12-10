@@ -21,7 +21,7 @@
   <tr>
     <td width="33%" valign="top"><b>🔗 全形态识别</b><br />文本、短链、分享卡片、QQ 官方消息结构都能提取链接</td>
     <td width="33%" valign="top"><b>📰 结构化文章</b><br />B站专栏、微博文章、微信公众号按原文顺序还原</td>
-    <td width="33%" valign="top"><b>🖼️ 分页卡片</b><br />长内容自动分页，每页严格控制图片大小</td>
+    <td width="33%" valign="top"><b>🖼️ 宣纸卡片</b><br />思源宋体排版，文武线边框、朱砂记号与落款印章，长内容自动分页</td>
   </tr>
   <tr>
     <td width="33%" valign="top"><b>🎛️ 独立发送</b><br />卡片、正文、媒体、合并图片逐平台单独开关</td>
@@ -61,7 +61,16 @@
 
 想让正文只放在卡片里、图片视频照常发送：开启 **发送卡片** 和 **发送媒体**，关闭 **单独发送正文**。
 
-卡片里已经完整显示的图片（文章正文图片等）默认不再单独发送，需要原图时引用卡片发送 <code>/取图</code>。可在“发送方式”里关闭 **卡片里已有的图片不单独发送**。
+卡片里已经完整显示的图片（文章正文图片、动态的单张配图等）默认不再单独发送，需要原图时引用卡片发送 <code>/取图</code>。可在“发送方式”里关闭 **卡片里已有的图片不单独发送**。
+
+## ⏱️ 解析限额
+
+在配置页的 **解析限额** 分组里开启后，可以分别设置每个用户每小时、每天、每周、每月最多解析几次，填 0 表示这一档不限制。
+
+- 按自然时段计数，分别在整点、每天 0 点、每周一 0 点和每月 1 日 0 点重置，时区跟随 AstrBot 设置。
+- 同一用户在不同群聊和私聊中的次数合并计算。只有成功发出解析结果才计一次，指令不计数。
+- 次数用完时 Bot 提示恢复时间，同一时段内只提示一次。
+- **限额白名单** 填用户 ID（发送 <code>/sid</code> 查看 UID），也可以写成“平台ID:UID”。**管理员不受限额** 默认开启。
 
 ## ⌨️ 指令
 
@@ -76,6 +85,8 @@
 ## 📜 致敬与许可
 
 解析港湾致敬 **Zhalslar** 的 <code>astrbot_plugin_parser</code> 和 **fllesser** 的 <code>nonebot-plugin-parser</code>。从 <code>astrbot_plugin_parser</code> 迁移时先停用它再安装解析港湾，配置、Cookies、缓存和拆图记录会自动沿用。
+
+卡片字体为 [Noto Serif SC](https://github.com/notofonts/noto-cjk)（思源宋体）可变字体，以 SIL Open Font License 1.1 授权，许可文本见 <code>core/resources/fonts/OFL.txt</code>。
 
 更新记录见 [CHANGELOG.md](./CHANGELOG.md) · 以 [MIT License](./LICENSE) 发布
 
