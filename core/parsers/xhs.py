@@ -30,6 +30,11 @@ class XHSParser(BaseParser):
         )
         self.ios_headers.update(
             {
+                # 通用 iOS 请求头末尾带 Edg 标识，小红书会把这种请求转到人机验证页，这里改用标准 Safari 标识。
+                "User-Agent": (
+                    "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 "
+                    "(KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
+                ),
                 "origin": "https://www.xiaohongshu.com",
                 "x-requested-with": "XMLHttpRequest",
                 "sec-fetch-site": "same-origin",
