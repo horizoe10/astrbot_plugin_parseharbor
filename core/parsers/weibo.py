@@ -362,6 +362,7 @@ class WeiBoParser(BaseParser):
     def _build_comment(self, item: dict[str, Any], *, with_avatar: bool) -> HotComment:
         """热门评论流里的一条评论。楼中楼只显示昵称，不下载头像"""
         soup = BeautifulSoup(item["text"], "html.parser")
+        emotes = self._emotes(soup)
         for image in soup.find_all("img"):
             # 表情是图片，对应的文字写在 alt 里
             image.replace_with(image.get("alt") or "")
@@ -379,7 +380,17 @@ class WeiBoParser(BaseParser):
             timestamp=int(created_at.timestamp()),
             # 没有楼中楼时这个字段是 false
             replies=[self._build_comment(sub_item, with_avatar=False) for sub_item in item.get("comments") or []],
+            emotes=emotes,
         )
+
+    @staticmethod
+    def _emotes(soup: BeautifulSoup) -> dict[str, str]:
+        """微博表情是 alt 写着 [doge] 这类文字的小图，取出写法和图片地址"""
+        return {
+            image["alt"]: image["src"]
+            for image in soup.find_all("img")
+            if str(image.get("alt") or "").startswith("[") and image.get("src")
+        }
 
     def build_weibo_data(self, data: "WeiboData"):
         contents = []
@@ -407,6 +418,7 @@ class WeiBoParser(BaseParser):
             timestamp=data.timestamp,
             url=data.url,
             repost=repost,
+            emotes=self._emotes(BeautifulSoup(data.text, "html.parser")),
         )
 
     def _base62_encode(self, number: int) -> str:
@@ -509,6 +521,8 @@ class WeiboData(Struct):
     def text_content(self) -> str:
         # 将 <br /> 转换为 \n
         text = self.text.replace("<br />", "\n")
+        # 表情图换成 alt 里 [doge] 这样的写法
+        text = sub(r"<img[^>]*?\balt=[\"']?(\[[^\"'\]]*\])[^>]*>", r"\1", text)
         # 去除 html 标签
         text = sub(r"<[^>]*>", "", text)
         return text

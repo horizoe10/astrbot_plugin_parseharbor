@@ -98,6 +98,7 @@ class TiebaParser(BaseParser):
             document=document,
             extra={"info": f"{forum_name}吧" if forum_name else None},
             comments=await self._hot_comments(tid, posts, has_more_posts=has_more_posts, video=bool(contents)),
+            emotes=self._emotes(items),
         )
 
     async def _fetch_page(self, tid: str, *, by_heat: bool = False) -> dict[str, Any]:
@@ -141,12 +142,14 @@ class TiebaParser(BaseParser):
 
     def _build_comment(self, post: dict[str, Any], *, is_floor: bool) -> HotComment:
         """一层回复或一条楼中楼。楼中楼只显示昵称，接口给它填的点赞数是所在楼层的，不取"""
+        items = post.get("content") or []
         return HotComment(
             author=self._author(post.get("author") or {}, with_avatar=is_floor),
-            text=self.REPLY_PREFIX.sub(r"回复 \1：", self._plain_text(post.get("content") or [])),
+            text=self.REPLY_PREFIX.sub(r"回复 \1：", self._plain_text(items)),
             likes=self._likes(post) if is_floor else None,
             timestamp=post.get("time"),
             replies=[self._build_comment(sub, is_floor=False) for sub in post.get("sub_post_list") or []],
+            emotes=self._emotes(items),
         )
 
     @staticmethod
@@ -183,6 +186,14 @@ class TiebaParser(BaseParser):
         """把正文片段连成一段文字，图片的位置标成 [图片]"""
         parts = [" [图片]" if self._image_url(item) else self._item_text(item) for item in items]
         return "".join(parts).strip()
+
+    def _emotes(self, items: list[dict[str, Any]]) -> dict[str, str]:
+        """正文片段里的表情，键是 [笑眼] 这样的写法，值是表情图的地址"""
+        return {
+            f"[{item['c']}]": item["src"]
+            for item in items
+            if item.get("type") == self.EMOTICON and item.get("c") and str(item.get("src") or "").startswith("http")
+        }
 
     def _document_blocks(self, items: list[dict[str, Any]]) -> list[DocumentBlock]:
         """一楼正文按原来的顺序排成段落和图片，文字每换一行另起一段"""

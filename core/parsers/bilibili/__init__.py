@@ -513,6 +513,7 @@ class BilibiliParser(BaseParser):
             text=current_text.strip(),
             document=document,
             comments=await self._hot_comments(basic.get("comment_id_str"), basic.get("comment_type")),
+            emotes=opus_data.emotes,
         )
 
     async def _hot_comments(self, oid: int | str | None, type_: int | None, *, video: bool = False) -> list[HotComment]:
@@ -530,7 +531,7 @@ class BilibiliParser(BaseParser):
         return await self.hot_comments(fetch, video=video)
 
     def _build_comment(self, reply: dict[str, Any], *, with_avatar: bool) -> HotComment:
-        """评论接口返回的一条评论。楼中楼只显示昵称，不下载头像"""
+        """评论接口返回的一条评论。楼中楼只显示昵称，不下载头像。表情的写法和图片地址在 content.emote 里"""
         member, content = reply["member"], reply["content"]
         text = content["message"]
         if content.get("pictures"):
@@ -541,6 +542,7 @@ class BilibiliParser(BaseParser):
             likes=reply.get("like"),
             timestamp=reply.get("ctime"),
             replies=[self._build_comment(sub, with_avatar=False) for sub in reply.get("replies") or []],
+            emotes={code: emote["url"] for code, emote in (content.get("emote") or {}).items() if emote.get("url")},
         )
 
     async def parse_live(self, room_id: int):

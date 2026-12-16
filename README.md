@@ -21,7 +21,7 @@
   <tr>
     <td width="33%" valign="top"><b>🔗 全形态识别</b><br />文本、短链、分享卡片、QQ 官方消息结构都能提取链接</td>
     <td width="33%" valign="top"><b>📰 结构化文章</b><br />B站专栏、微博文章、微信公众号按原文顺序还原</td>
-    <td width="33%" valign="top"><b>🖼️ 封面卡片</b><br />平台主色封面配白色内页，思源宋体排正文，长内容自动分页</td>
+    <td width="33%" valign="top"><b>🖼️ 封面卡片</b><br />平台主色封面配白色内页，鸿蒙字体排版，长内容自动分页</td>
   </tr>
   <tr>
     <td width="33%" valign="top"><b>🎛️ 独立发送</b><br />卡片、正文、媒体、合并图片逐平台单独开关</td>
@@ -83,7 +83,7 @@
 
 卡片里已经完整显示的图片（文章正文图片、动态的单张配图等）默认不再单独发送，需要原图时引用卡片发送 <code>/取图</code>。可在“发送方式”里关闭 **卡片里已有的图片不单独发送**。
 
-B站、微博、小黑盒和百度贴吧的卡片末尾会附上最热门的三条评论，带点赞数和发布时间，每条评论最多带两条楼中楼。评论取不到时卡片照常发送。可在“发送方式”里关闭 **卡片末尾显示热门评论**。
+B站、微博、小黑盒和百度贴吧的卡片末尾会附上最热门的三条评论，带点赞数和发布时间，每条评论最多带两条楼中楼，楼中楼也标出回复时间。正文和评论里的平台表情画成表情图。评论取不到时卡片照常发送。可在“发送方式”里关闭 **卡片末尾显示热门评论**。
 
 ## ⏱️ 解析限额
 
@@ -108,7 +108,7 @@ B站、微博、小黑盒和百度贴吧的卡片末尾会附上最热门的三�
 
 解析港湾致敬 **Zhalslar** 的 <code>astrbot_plugin_parser</code> 和 **fllesser** 的 <code>nonebot-plugin-parser</code>。从 <code>astrbot_plugin_parser</code> 迁移时先停用它再安装解析港湾，配置、Cookies、缓存和拆图记录会自动沿用。
 
-卡片字体为 [Noto Serif SC 与 Noto Sans SC](https://github.com/notofonts/noto-cjk)（思源宋体与思源黑体）可变字体，以 SIL Open Font License 1.1 授权，许可文本见 <code>core/resources/fonts/OFL.txt</code>。卡片上的平台标志大多取自 [Simple Icons](https://github.com/simple-icons/simple-icons)（CC0 1.0）和 [Remix Icon](https://github.com/Remix-Design/RemixIcon)（Apache License 2.0），评论区的点赞图标也取自 Remix Icon，各标志的商标权归相应平台所有。
+卡片使用华为的 [HarmonyOS Sans SC](https://developer.huawei.com/consumer/cn/design/resource/)（鸿蒙字体）的 Regular、Medium 和 Bold 三个字重，版权归华为终端有限公司所有，按 HarmonyOS Sans Fonts License Agreement 随插件原样分发，协议全文见 <code>core/resources/fonts/HarmonyOS_Sans_LICENSE.txt</code>。卡片上的平台标志大多取自 [Simple Icons](https://github.com/simple-icons/simple-icons)（CC0 1.0）和 [Remix Icon](https://github.com/Remix-Design/RemixIcon)（Apache License 2.0），评论区的点赞图标也取自 Remix Icon，各标志的商标权归相应平台所有。
 
 更新记录见 [CHANGELOG.md](https://github.com/horizoe10/astrbot_plugin_parseharbor/blob/main/CHANGELOG.md) · 以 [MIT License](https://github.com/horizoe10/astrbot_plugin_parseharbor/blob/main/LICENSE) 发布
 

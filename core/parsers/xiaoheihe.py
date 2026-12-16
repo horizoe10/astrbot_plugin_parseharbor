@@ -5,6 +5,7 @@ import json
 import random
 import re
 import time
+from pathlib import Path
 from typing import Any, ClassVar
 from urllib.parse import urlparse
 
@@ -122,6 +123,13 @@ V4_DATA = (
 class XiaoheiheParser(BaseParser):
     platform: ClassVar[Platform] = Platform(name="xiaoheihe", display_name="小黑盒")
     CHAR_TABLE: ClassVar[str] = "AB45STUVWZEFGJ6CH01D237IXYPQRKLMN89"
+    EMOTE: ClassVar[re.Pattern[str]] = re.compile(r"\[(cube|heygirl)_([^\[\]]+)\]")
+    """文字里的表情写作 [cube_摘墨镜]，下划线前是表情分组"""
+    EMOTE_IDS: ClassVar[dict[str, dict[str, str]]] = json.loads(
+        (Path(__file__).parent.parent / "resources" / "xiaoheihe_emotes.json").read_text(encoding="utf-8")
+    )
+    """各分组里表情名对应的编号，取自小黑盒网页版的表情面板"""
+    EMOTE_URL: ClassVar[str] = "https://imgheybox.max-c.com/heybox/emoji/{}_{}.png"
 
     def __init__(self, config: PluginConfig, downloader: Downloader):
         super().__init__(config, downloader)
@@ -274,6 +282,7 @@ class XiaoheiheParser(BaseParser):
             send_groups=send_groups,
             document=document,
             comments=await self.hot_comments(lambda: self._fetch_hot_comments(link_id, request_ctx)),
+            emotes=self._emotes("\n".join([title or "", *(value for kind, value in paragraphs if kind != "image")])),
             extra={
                 "info": "，".join(info_parts) if info_parts else None,
                 "body_image_urls": image_urls,
@@ -487,7 +496,17 @@ class XiaoheiheParser(BaseParser):
             text=text,
             likes=item.get("up"),
             timestamp=item.get("create_at"),
+            emotes=self._emotes(text),
         )
+
+    def _emotes(self, text: str) -> dict[str, str]:
+        """文字里认得出的表情，键是 [cube_摘墨镜] 这样的写法，值是表情图的地址。对照表里没有的表情保留文字"""
+        emotes: dict[str, str] = {}
+        for match in self.EMOTE.finditer(text):
+            group, name = match.groups()
+            if emote_id := self.EMOTE_IDS[group].get(name):
+                emotes[match.group()] = self.EMOTE_URL.format(group, emote_id)
+        return emotes
 
     def _extract_link(self, payload: dict[str, Any]) -> dict[str, Any]:
         link = payload.get("link")
@@ -1062,7 +1081,8 @@ class XiaoheiheParser(BaseParser):
         url = html.unescape(url)
         if not url.startswith("http"):
             return ""
-        if "/bbs/" not in url:
+        # 帖子配图在 /bbs/ 下，实况照片的静态图在 /live/ 下，其余是表情和图标
+        if "/bbs/" not in url and "/live/" not in url:
             return ""
         # 接口给的 url 带七牛 imageMogr2 处理：重压缩并限制在 850x1450 内，大图会糊。
         # 开启原图模式时去掉查询串，获取平台留存的原始文件。

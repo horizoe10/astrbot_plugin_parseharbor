@@ -55,10 +55,10 @@ class ParserPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig):
         super().__init__(context)
         self.cfg = PluginConfig(config, context=context)
-        # 渲染器
-        self.renderer = Renderer(self.cfg)
         # 下载器
         self.downloader = Downloader(self.cfg)
+        # 渲染器，卡片上的平台表情通过下载器取图
+        self.renderer = Renderer(self.cfg, self.downloader)
         # 防抖器
         self.debouncer = Debouncer(self.cfg)
         # 解析限额

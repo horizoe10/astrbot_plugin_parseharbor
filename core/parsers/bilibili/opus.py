@@ -198,6 +198,21 @@ class OpusItem(Struct):
                     for pic in album.pics:
                         yield ImageNode(url=pic.url)
 
+    @property
+    def emotes(self) -> dict[str, str]:
+        """正文里的表情，键是 [doge] 这样的写法，值是表情图的地址"""
+        emotes: dict[str, str] = {}
+        for module in self.item.modules:
+            if module.module_type != "MODULE_TYPE_CONTENT" or not module.module_content:
+                continue
+            for paragraph in module.module_content.paragraphs:
+                for node in paragraph.text.nodes if paragraph.text else []:
+                    rich = node.get("rich") or {}
+                    emoji = rich.get("emoji") or {}
+                    if emoji.get("icon_url") and rich.get("text"):
+                        emotes[rich["text"]] = emoji["icon_url"]
+        return emotes
+
     def _extract_text_from_nodes(self, nodes: list[dict[str, Any]]) -> str:
         """从节点列表中提取文本内容"""
         text_content = ""

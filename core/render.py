@@ -2,9 +2,11 @@
 
 首页顶部是一块满幅封面，色场用平台主色，B站是粉色，小黑盒是黑灰。平台色上盖一层上浅下深的灰色磨砂层，顶端带一道淡淡的白色反光，右下角有一团柔和的高光。
 视频的封面图统一放进与卡片同宽的 16:9 图区，横幅的铺满图区，下缘渐隐到色场，更方或竖幅的缩小后居中，两侧空出色场。
+图文内容用第一张图当封面图，等比放大到铺满图区，正文里的图片照常排。
 封面上依次是平台标志和平台名、发布时间、题名和作者，标志是透明底的白色图形。白色内页的顶边是圆角，压在封面上，向下一直铺到页底。
-题名和正文用思源宋体，界面文字用思源黑体，内页的小标题色条、圆点和播放键沿用本卡封面的颜色。
+题名、正文和界面文字都用鸿蒙字体，内页的小标题色条、圆点和播放键沿用本卡封面的颜色。
 正文之后是热门评论，最多三条，每条带头像、时间和点赞数，下面最多跟两条楼中楼。
+正文和评论里的平台表情画成表情图，比汉字略大。
 长卡按块分页，续页顶部是同色的窄条，写平台名和标题。页脚一道细线，左侧署「解析港湾」，多页时右侧标页码。
 """
 
@@ -13,6 +15,7 @@ import math
 import re
 import uuid
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import lru_cache, wraps
@@ -42,6 +45,7 @@ from .document import (
     block_text,
     iter_delivery_blocks,
 )
+from .download import Downloader
 
 P = ParamSpec("P")
 T = TypeVar("T")
@@ -54,6 +58,18 @@ WHITE: Color = (255, 255, 255)
 FROST_TINT: Color = (116, 120, 128)
 FROST_SHADE: Color = (60, 64, 72)
 """盖在平台色上的灰色磨砂层，上端的浅灰和下端的深灰"""
+
+EMOTE_FIRST, EMOTE_LAST = "\U000F0000", "\U000FFFFD"
+"""平台表情排版时换成补充私用区里的字符，一个表情只占一个字符，换行和截断不会把它拆开"""
+EMOTE_SCALE = 1.3
+"""平台表情在行内占的宽度与字号之比"""
+EMOTE_FILL = 0.88
+"""表情图边长占行内宽度的比例。图比汉字略大，与各平台评论区里的比例接近，左右留出与前后文字的间隔"""
+
+
+def is_emote(text: str) -> bool:
+    """text 是不是排版时代表一个平台表情的私用区字符"""
+    return len(text) == 1 and EMOTE_FIRST <= text <= EMOTE_LAST
 
 
 def suppress_exception(
@@ -119,19 +135,42 @@ class FontInfo:
         return int(self.font.getlength(char))
 
     def get_char_width_fast(self, char: str) -> int:
-        """汉字和表情按字号宽度计算，表情宽度与 apilmoji 绘制时一致"""
+        """汉字和表情按字号宽度计算，表情宽度与 apilmoji 绘制时一致。平台表情按表情图的边长计算"""
         if "\u4e00" <= char <= "\u9fff" or char in UNICODE_EMOJI_SET:
             return self.cjk_width
+        if is_emote(char):
+            return self.emote_width
         return self.get_char_width(char)
 
     def get_text_width(self, text: str) -> int:
         """计算文本宽度（像素）"""
         return sum(self.get_char_width_fast(char) for char in text)
 
+    @property
+    def emote_width(self) -> int:
+        """平台表情在行内占的宽度"""
+        return round(self.cjk_width * EMOTE_SCALE)
+
+
+@dataclass(frozen=True, slots=True)
+class CardEmotes:
+    """正在渲染的这张卡片里的平台表情"""
+
+    chars: dict[str, str] = field(default_factory=dict)
+    """表情在文字里的写法对应的私用区字符"""
+    images: dict[str, PILImage] = field(default_factory=dict)
+    """私用区字符对应的表情图"""
+    pattern: re.Pattern[str] | None = None
+    """匹配所有写法的正则，没有表情时为空"""
+
+
+CARD_EMOTES: ContextVar[CardEmotes] = ContextVar("card_emotes", default=CardEmotes())
+"""渲染器由各个会话共用，每次渲染的表情放在各自的上下文里"""
+
 
 @dataclass(eq=False, frozen=True, slots=True)
 class FontSet:
-    """各角色字体。题名、小标题和正文用思源宋体，平台名、作者、时间和注记等界面文字用思源黑体"""
+    """各角色字体。题名、小标题、正文和平台名、作者、时间、注记等界面文字都用鸿蒙字体，靠字重和字号区分"""
 
     platform_font: FontInfo
     meta_font: FontInfo
@@ -183,8 +222,6 @@ class Layout:
     content_width: int
     tones: Tones
     in_repost: bool
-    indent: bool
-    """文章正文段落首行空两格"""
     major_level: int
     """文中最高一级小标题的级别，这一级上方带色条，更低的级别字号略小"""
 
@@ -201,7 +238,9 @@ class CoverSection(SectionData):
     """首页封面。各行的位置在分区时排好，从封面顶边算起。高度算到内页第一块内容之前"""
 
     hero: PILImage | None
-    """视频封面图，已缩放到封面图区以内。与卡片同宽时铺满图区，较窄时居中放在色场上"""
+    """封面图，已缩放到封面图区以内。与卡片同宽时铺满图区，较窄时居中放在色场上"""
+    hero_is_video: bool
+    """封面图是视频封面，图上压播放键"""
     duration_text: str | None
     time_text: str | None
     title_lines: list[str]
@@ -346,9 +385,10 @@ class CommentSection(SectionData):
 
 @dataclass(eq=False, frozen=True, slots=True, kw_only=True)
 class ReplySection(SectionData):
-    """评论下面的一条楼中楼，退到评论正文的位置，左侧带一道竖线。署名行只有昵称和点赞数"""
+    """评论下面的一条楼中楼，退到评论正文的位置，左侧带一道竖线。署名行是昵称、回复时间和靠右的点赞数"""
 
     name: str
+    time_text: str | None
     likes_text: str | None
     lines: list[str]
     joins_previous: bool
@@ -404,6 +444,8 @@ class Renderer:
     """封面图区的高度。图区与卡片同宽，宽高比 16:9"""
     HERO_FILL_RATIO = 1.5
     """宽高比不低于这个值的封面图铺满图区，更方或竖幅的缩小后居中放在色场上"""
+    HERO_MIN_SIZE = (400, 200)
+    """图文内容里能用作封面图的最小宽高。更小的图放大到图区宽度后会发糊"""
     HERO_INSET_TOP = 28
     HERO_INSET_BOTTOM = 12
     """居中放置的封面图到图区上下缘的留白"""
@@ -561,28 +603,28 @@ class Renderer:
     """右下角高光的半径，与色场边长之比"""
 
     # 字体
-    FONT_SPECS: ClassVar[dict[str, tuple[str, int, int, float]]] = {
-        "platform": ("sans", 700, 26, 1.3),
-        "meta": ("sans", 400, 21, 1.4),
-        "title": ("serif", 800, 44, 1.36),
-        "title_medium": ("serif", 800, 36, 1.4),
-        "title_small": ("serif", 700, 30, 1.46),
-        "author": ("sans", 500, 24, 1.3),
-        "lead": ("serif", 800, 38, 1.3),
-        "running": ("sans", 700, 22, 1.3),
-        "heading": ("serif", 700, 32, 1.5),
-        "subheading": ("serif", 700, 29, 1.5),
-        "byline": ("sans", 600, 25, 1.3),
-        "text": ("serif", 500, 28, 1.85),
-        "quote": ("serif", 500, 26, 1.8),
-        "link": ("sans", 600, 25, 1.4),
-        "extra": ("sans", 400, 22, 1.6),
-        "reply": ("sans", 600, 22, 1.5),
-        "footer": ("sans", 500, 20, 1.3),
-        "indicator": ("sans", 600, 60, 1.25),
+    FONT_SPECS: ClassVar[dict[str, tuple[str, int, float]]] = {
+        "platform": ("Bold", 26, 1.3),
+        "meta": ("Regular", 21, 1.4),
+        "title": ("Bold", 48, 1.34),
+        "title_medium": ("Bold", 39, 1.38),
+        "title_small": ("Bold", 32, 1.44),
+        "author": ("Medium", 24, 1.3),
+        "lead": ("Bold", 38, 1.3),
+        "running": ("Bold", 22, 1.3),
+        "heading": ("Bold", 32, 1.5),
+        "subheading": ("Bold", 29, 1.5),
+        "byline": ("Medium", 25, 1.3),
+        "text": ("Regular", 28, 1.85),
+        "quote": ("Regular", 26, 1.8),
+        "link": ("Medium", 25, 1.4),
+        "extra": ("Regular", 22, 1.6),
+        "reply": ("Medium", 22, 1.5),
+        "footer": ("Medium", 20, 1.3),
+        "indicator": ("Medium", 60, 1.25),
     }
-    """字体角色对应 (字族, 字重, 字号, 行高倍数)"""
-    MARK_FONT_SPEC = ("serif", 500, 14)
+    """字体角色对应 (字重, 字号, 行高倍数)"""
+    MARK_FONT_SPEC = ("Regular", 14)
     TITLE_MAX_LINES = (3, 5, 7)
     """封面题名用大、中、小三档字号时各自最多排几行。小字也排不下的长题名改排进正文"""
 
@@ -596,8 +638,6 @@ class Renderer:
     HEADING_BARS = "▌▍▎"
     LEADER_LINE = re.compile(rf"\n(?=[ \u3000]*[{LEADER_MARKS}{HEADING_BARS}])")
     """段内以符号起头的行另起一段"""
-    UNINDENTED = re.compile(r"(?:• |\d+\. |引用：|[▌▍▎■□▪●○◆◇♦★☆※▶►✦❖])")
-    """列表、引用和以符号起头的段落不缩进"""
     NUMBERED_HEADING = re.compile(r"(?:\d{1,2}|[一二三四五六七八九十]{1,3})(?:、|．|\.(?!\d))")
     """「1、全新剧情」这类带编号的小节名"""
     SENTENCE_MARKS = "，。！？；：,;!?"
@@ -613,6 +653,8 @@ class Renderer:
     """比一整行还长的网址和邮箱在这些字符之后断行"""
     JUSTIFY_UNITS = re.compile(r"\u3000+|[!-~]+|.")
     """两端对齐时不可拆开的单位，连续的半角字符（英文、数字、网址）算一个"""
+    EMOTE_PIECES = re.compile(f"[{EMOTE_FIRST}-{EMOTE_LAST}]|[^{EMOTE_FIRST}-{EMOTE_LAST}]+")
+    """把一行拆成单个的平台表情和夹在表情之间的文字"""
     JUSTIFY_MAX_SPACE = 0.33
     """两端对齐时每个半角空格最多加宽的比例（相对字号），多出的宽度先分给空格"""
     JUSTIFY_MAX_GAP = 0.25
@@ -622,15 +664,13 @@ class Renderer:
     RESOURCES_DIR: ClassVar[Path] = Path(__file__).parent / "resources"
     LOGOS_DIR: ClassVar[Path] = RESOURCES_DIR / "logos"
     LIKE_ICON_PATH: ClassVar[Path] = RESOURCES_DIR / "icons" / "like.png"
-    FONT_PATHS: ClassVar[dict[str, Path]] = {
-        "serif": RESOURCES_DIR / "fonts" / "NotoSerifSC-VF.ttf",
-        "sans": RESOURCES_DIR / "fonts" / "NotoSansSC-VF.ttf",
-    }
-    """思源宋体和思源黑体的可变字体，按路径加载，各字号共用同一份字体文件"""
+    FONT_FILE = str(RESOURCES_DIR / "fonts" / "HarmonyOS_Sans_SC_{}.ttf")
+    """鸿蒙字体每个字重一个文件，花括号处填字重名 Regular、Medium 或 Bold"""
     BRAND_NAME = "解析港湾"
 
-    def __init__(self, config: PluginConfig):
+    def __init__(self, config: PluginConfig, downloader: Downloader):
         self.cfg = config
+        self.downloader = downloader
         self.EMOJI_SOURCE = EmojiCDNSource(
             base_url=self.cfg.emoji_cdn,
             style=self.cfg.emoji_style,
@@ -649,16 +689,14 @@ class Renderer:
             cls.like_icon: PILImage = cls._scaled_to_height(icon.convert("RGBA"), cls.LIKE_ICON_SIZE).getchannel("A")
 
     @classmethod
-    def _load_font(cls, family: str, weight: int, size: int) -> ImageFont.FreeTypeFont:
-        font = ImageFont.truetype(str(cls.FONT_PATHS[family]), size)
-        font.set_variation_by_axes([weight])
-        return font
+    def _load_font(cls, weight: str, size: int) -> ImageFont.FreeTypeFont:
+        return ImageFont.truetype(cls.FONT_FILE.format(weight), size)
 
     @classmethod
     def _load_fonts(cls):
         infos = {}
-        for role, (family, weight, size, spacing) in cls.FONT_SPECS.items():
-            font = cls._load_font(family, weight, size)
+        for role, (weight, size, spacing) in cls.FONT_SPECS.items():
+            font = cls._load_font(weight, size)
             infos[f"{role}_font"] = FontInfo(font=font, line_height=round(size * spacing), cjk_width=size)
         cls.fontset = FontSet(**infos, mark_font=cls._load_font(*cls.MARK_FONT_SPEC))
         logger.debug("加载卡片字体成功")
@@ -816,10 +854,15 @@ class Renderer:
     # ── 对外接口 ──
 
     async def render_card(self, result: ParseResult, *, max_bytes: int | None = None) -> list[Path]:
-        """渲染有序卡片页，并对每个编码文件执行真实字节验收。"""
-        max_bytes = max_bytes or self.cfg.rendered_image_max_bytes
-        # 文章按正文结构排版，正文里嵌的视频不上封面
-        hero = None if result.document is not None else self._load_hero(await result.cover_path)
+        """渲染有序卡片页，并对每个编码文件执行真实字节验收。平台表情先下载好，排版和绘制时取用"""
+        token = CARD_EMOTES.set(await self._load_emotes(result))
+        try:
+            return await self._render_pages(result, max_bytes or self.cfg.rendered_image_max_bytes)
+        finally:
+            CARD_EMOTES.reset(token)
+
+    async def _render_pages(self, result: ParseResult, max_bytes: int) -> list[Path]:
+        hero = await self._cover_image(result)
         tones = Tones(*self.PLATFORM_TONES.get(result.platform.name, self.NEUTRAL_TONE))
         groups = await self._card_groups(result, hero, tones)
         while groups:
@@ -846,6 +889,47 @@ class Renderer:
                     for path in pages:
                         path.unlink(missing_ok=True)
         raise ValueError("没有可渲染内容")
+
+    async def _load_emotes(self, result: ParseResult) -> CardEmotes:
+        """下载正文、转发内容和热门评论里的平台表情。同一张图只下载一次，下载失败的表情保留文字"""
+        urls = dict(result.emotes)
+        if result.repost:
+            urls.update(result.repost.emotes)
+        for comment in result.comments:
+            for item in (comment, *comment.replies):
+                urls.update(item.emotes)
+        unique_urls = list(dict.fromkeys(urls.values()))
+        paths = await asyncio.gather(
+            *(self.downloader.download_img(url, proxy=None) for url in unique_urls), return_exceptions=True
+        )
+        char_of_url: dict[str, str] = {}
+        images: dict[str, PILImage] = {}
+        for index, (url, path) in enumerate(zip(unique_urls, paths)):
+            image = self._load_emote(path) if isinstance(path, Path) else None
+            if image is not None:
+                char_of_url[url] = chr(ord(EMOTE_FIRST) + index)
+                images[char_of_url[url]] = image
+        chars = {code: char_of_url[url] for code, url in urls.items() if url in char_of_url}
+        if not chars:
+            return CardEmotes()
+        pattern = re.compile("|".join(re.escape(code) for code in sorted(chars, key=len, reverse=True)))
+        return CardEmotes(chars=chars, images=images, pattern=pattern)
+
+    @suppress_exception
+    def _load_emote(self, path: Path) -> PILImage | None:
+        """表情图裁掉四周的透明边，各平台的表情画出来大小一致"""
+        with Image.open(path) as source:
+            image = source.convert("RGBA")
+        box = image.getbbox()
+        return image.crop(box) if box else None
+
+    @staticmethod
+    def _emote_text(text: str) -> str:
+        """把这张卡片里有图的平台表情换成对应的私用区字符"""
+        emotes = CARD_EMOTES.get()
+        if emotes.pattern is None:
+            return text
+        return emotes.pattern.sub(lambda match: emotes.chars[match.group()], text)
 
     def card_images(self, result: ParseResult) -> list[MediaContent]:
         """卡片里完整画出的图片，顺序与卡片一致。
@@ -987,7 +1071,6 @@ class Renderer:
             content_width=content_width,
             tones=tones,
             in_repost=in_repost,
-            indent=document is not None,
             major_level=min(self._heading_levels(document.blocks), default=1) if document is not None else 1,
         )
         sections: list[SectionData] = []
@@ -1065,6 +1148,7 @@ class Renderer:
                     ReplySection(
                         height=self.REPLY_GAP + fonts.reply_font.line_height + len(lines) * text_font.line_height,
                         name=reply.author.name,
+                        time_text=self._time_text(reply.timestamp),
                         likes_text=self._count_text(reply.likes),
                         lines=lines,
                         joins_previous=index > 0,
@@ -1115,7 +1199,7 @@ class Renderer:
         第一句太长时截到大字号题名排得下的长度。后面还有正文时去掉句末标点，接上省略号。
         正文只有这一句时原样当题名，正文不再重复排一遍。
         """
-        text = text.strip()
+        text = self._emote_text(text.strip())
         if not text:
             return "", False
         font, max_lines = self.fontset.title_font, self.TITLE_MAX_LINES[0]
@@ -1148,10 +1232,12 @@ class Renderer:
         if avatar is not None:
             bottom = author_top + avatar.height
         sheet_top = bottom + self.COVER_BOTTOM
+        video_cover = hero is not None and self._has_video_cover(result)
         return CoverSection(
             height=sheet_top + self.SHEET_PADDING,
             hero=hero,
-            duration_text=self._duration_text(result.video_contents[0].duration) if hero is not None else None,
+            hero_is_video=video_cover,
+            duration_text=self._duration_text(result.video_contents[0].duration) if video_cover else None,
             time_text=self._time_text(result.timestamp),
             title_lines=title_lines,
             title_font=title_font,
@@ -1197,8 +1283,9 @@ class Renderer:
 
     @staticmethod
     def _measure(text: str, font: FontInfo) -> float:
-        """整串量出的宽度，比逐字取整相加更准，用于右对齐。表情按字号宽度计算，含表情时仍逐字相加"""
-        return font.get_text_width(text) if contains_emoji([text]) else font.font.getlength(text)
+        """整串量出的宽度，比逐字取整相加更准，用于右对齐。表情和平台表情按各自的宽度计算，含表情时仍逐字相加"""
+        has_emote = any(is_emote(char) for char in text)
+        return font.get_text_width(text) if has_emote or contains_emoji([text]) else font.font.getlength(text)
 
     async def _byline_section(self, result: ParseResult) -> BylineSection:
         size = self.REPOST_AVATAR_SIZE
@@ -1276,8 +1363,7 @@ class Renderer:
                 elif self._is_numbered_heading(chunk, width):
                     sections.extend(self._heading_sections(chunk, layout.major_level + 1, layout))
                 else:
-                    indent = layout.indent and not self.UNINDENTED.match(chunk)
-                    lines = self._wrap_text(chunk, width, font, indent=indent)
+                    lines = self._wrap_text(chunk, width, font)
                     height = top_gap + len(lines) * font.line_height
                     sections.append(ParagraphSection(height=height, lines=lines, top_gap=top_gap))
         return sections
@@ -1341,7 +1427,7 @@ class Renderer:
         return sections
 
     async def _list_sections(self, block: ListBlock, layout: Layout, depth: int) -> list[SectionData]:
-        """序号或圆点对齐正文首行缩进，条目换行后与条目首字对齐"""
+        """序号或圆点退进两格，条目换行后与条目首字对齐"""
         font = self.fontset.text_font
         markers = [f"{index}." if block.ordered else "" for index in range(1, len(block.items) + 1)]
         marker_x = self.LIST_MARKER_X + depth * self.LIST_NEST_INDENT
@@ -1409,8 +1495,11 @@ class Renderer:
         return image
 
     async def _media_sections(self, result: ParseResult, layout: Layout, hero: PILImage | None) -> list[SectionData]:
-        """视频封面已经画在卡片封面上时不再排媒体。转发里的视频画封面，单图画整图，多图画宫格，图文内容逐段排"""
-        if hero is not None:
+        """视频封面已经画在卡片封面上时不再排媒体。转发里的视频画封面，单图画整图，多图画宫格，图文内容逐段排。
+
+        封面图取自第一张配图时，配图照常排在正文里。
+        """
+        if hero is not None and self._has_video_cover(result):
             return []
         width = layout.content_width
         if layout.in_repost:
@@ -1460,6 +1549,36 @@ class Renderer:
         ctx = RenderContext(result=repost, image=image, draw=draw, left=indent, content_width=content_width, tones=layout.tones)
         await self._draw_sections(ctx, sections)
         return RepostSection(height=self.REPOST_GAP + image.height, card=image)
+
+    @staticmethod
+    def _has_video_cover(result: ParseResult) -> bool:
+        """卡片封面放视频封面。文章按正文结构排版，正文里嵌的视频不上封面"""
+        return result.document is None and bool(result.video_contents)
+
+    async def _cover_image(self, result: ParseResult) -> PILImage | None:
+        """卡片封面图。视频取视频封面，图文内容取第一张够大的图，等比放大到铺满图区"""
+        if self._has_video_cover(result):
+            return self._load_hero(await result.cover_path)
+        if result.document is not None:
+            images = [block.source for block in iter_delivery_blocks(result.document.blocks) if isinstance(block, ImageBlock)]
+        else:
+            images = [*result.img_contents, *result.graphics_contents]
+        for content in images:
+            hero = await self._image_hero(content)
+            if hero is not None:
+                return hero
+        return None
+
+    @suppress_exception_async
+    async def _image_hero(self, content: MediaContent) -> PILImage | None:
+        """配图等比缩放到铺满封面图区，横图居中裁切，竖图从顶部裁切，长截图留下开头。分隔线、小图标这类小图放大后发糊，不用作封面"""
+        path = await GraphicsContent(content.path_task).get_path()
+        with Image.open(path) as original:
+            image = original.convert("RGB")
+        if image.width < self.HERO_MIN_SIZE[0] or image.height < self.HERO_MIN_SIZE[1]:
+            return None
+        centering = (0.5, 0.0) if image.height > image.width else (0.5, 0.5)
+        return ImageOps.fit(image, (self.DEFAULT_CARD_WIDTH, self.HERO_HEIGHT), Image.Resampling.LANCZOS, centering=centering)
 
     @suppress_exception
     def _load_hero(self, cover_path: Path | None) -> PILImage | None:
@@ -1554,7 +1673,7 @@ class Renderer:
     def _title_lines(self, title: str, content_width: int, font: FontInfo) -> list[str]:
         """标题逐段分行，段内各行长度尽量均匀"""
         lines: list[str] = []
-        for paragraph in title.splitlines():
+        for paragraph in self._emote_text(title).splitlines():
             lines.extend(self._balanced_lines(paragraph.strip(), content_width, font))
         return lines
 
@@ -1571,7 +1690,9 @@ class Renderer:
                 elif previous in self.CLOSING_BRACKETS:
                     depth = max(0, depth - 1)
                 at_mark = previous in self.CLOSING_MARKS or current in self.OPENING_MARKS or previous == " "
-                if depth or current in self.CLOSING_MARKS or not at_mark:
+                # V4.1、1,000 这类英文和数字中间的标点不断开
+                inside_word = self.WORD_CHAR.match(previous) and self.WORD_CHAR.match(current)
+                if depth or current in self.CLOSING_MARKS or not at_mark or inside_word:
                     continue
                 head, tail = title[:index].rstrip(), title[index:].lstrip()
                 head_width, tail_width = font.get_text_width(head), font.get_text_width(tail)
@@ -1583,7 +1704,10 @@ class Renderer:
             if best_lines:
                 return best_lines
         if len(lines) > 1:
-            low, high = content_width // 2, content_width
+            # 收窄到比一整串英文和数字还窄时，这串字会被拆开，所以不收窄到最长的一串以下
+            word_widths = [font.get_text_width(word) for word in self.WORD_RUN.findall(title) if word]
+            longest_word = max((width for width in word_widths if width <= content_width), default=0)
+            low, high = max(content_width // 2, longest_word), content_width
             while low < high:
                 middle = (low + high) // 2
                 if len(self._wrap_text(title, middle, font)) <= len(lines):
@@ -1593,15 +1717,11 @@ class Renderer:
             lines = self._wrap_text(title, low, font)
         return lines
 
-    def _wrap_text(self, text: str | None, max_width: int, font_info: FontInfo, *, indent: bool = False) -> list[str]:
-        """闭合标点不起行，开引号和开括号不落行尾，英文单词、数字和网址尽量整串换行
-
-        indent 为 True 时首行空两格。
-        """
+    def _wrap_text(self, text: str | None, max_width: int, font_info: FontInfo) -> list[str]:
+        """闭合标点不起行，开引号和开括号不落行尾，英文单词、数字和网址尽量整串换行"""
         if not text:
             return []
-        if indent:
-            text = "\u3000\u3000" + text
+        text = self._emote_text(text)
         lines: list[str] = []
         for paragraph in text.splitlines():
             if not paragraph:
@@ -1660,8 +1780,24 @@ class Renderer:
     # ── 绘制 ──
 
     async def text(self, ctx: RenderContext, xy: tuple[int, int], lines: list[str], font: FontInfo, fill: Color) -> int:
-        """绘制文本，支持表情。行高大于字形高度时，多出的行距平分到字形上下"""
+        """绘制文本，支持表情。行高大于字形高度时，多出的行距平分到字形上下。
+
+        含平台表情的行逐段绘制，表情图上下居中于汉字字面。
+        """
         x, y = xy
+        emotes = CARD_EMOTES.get().images
+        if emotes and any(char in emotes for line in lines for char in line):
+            for index, line in enumerate(lines):
+                line_top = y + index * font.line_height
+                cursor = x
+                for piece in self.EMOTE_PIECES.findall(line):
+                    if piece in emotes:
+                        self._paste_emote(ctx, emotes[piece], cursor, line_top, font)
+                        cursor += font.emote_width
+                    else:
+                        await self.text(ctx, (round(cursor), line_top), [piece], font, fill)
+                        cursor += self._measure(piece, font)
+            return font.line_height * len(lines)
         y += (font.line_height - get_font_height(font.font)) // 2
         await Apilmoji.text(
             ctx.image,
@@ -1673,6 +1809,14 @@ class Renderer:
             source=self.EMOJI_SOURCE,
         )
         return font.line_height * len(lines)
+
+    def _paste_emote(self, ctx: RenderContext, emote: PILImage, left: float, line_top: int, font: FontInfo) -> None:
+        """在 left 处贴一个平台表情，缩放到表情图的边长以内，在行内占的宽度里左右居中"""
+        size = round(font.emote_width * EMOTE_FILL)
+        glyph = ImageOps.contain(emote, (size, size), Image.Resampling.LANCZOS)
+        x = round(left + (font.emote_width - glyph.width) / 2)
+        y = round(line_top + self._glyph_middle(font) - glyph.height / 2)
+        ctx.image.paste(glyph, (x, y), glyph)
 
     @staticmethod
     def _glyph_middle(font: FontInfo) -> float:
@@ -1766,15 +1910,19 @@ class Renderer:
             await self.text(ctx, (x, top + index * font.line_height), [line], font, color)
 
     def _justify_units(self, line: str) -> list[tuple[str, bool]]:
-        """把一行拆成两端对齐时不可拆开的单位，表情整个算一个单位。返回 (文字, 是否表情)"""
-        if not contains_emoji([line]):
-            return [(unit, False) for unit in self.JUSTIFY_UNITS.findall(line)]
+        """把一行拆成两端对齐时不可拆开的单位，表情和平台表情整个算一个单位。返回 (文字, 是否表情)"""
         units: list[tuple[str, bool]] = []
-        for node in parse_lines([line])[0]:
-            if node.type is NodeType.EMOJI:
-                units.append((node.content, True))
+        for piece in self.EMOTE_PIECES.findall(line):
+            if is_emote(piece):
+                units.append((piece, True))
+            elif not contains_emoji([piece]):
+                units.extend((unit, False) for unit in self.JUSTIFY_UNITS.findall(piece))
             else:
-                units.extend((unit, False) for unit in self.JUSTIFY_UNITS.findall(node.content))
+                for node in parse_lines([piece])[0]:
+                    if node.type is NodeType.EMOJI:
+                        units.append((node.content, True))
+                    else:
+                        units.extend((unit, False) for unit in self.JUSTIFY_UNITS.findall(node.content))
         return units
 
     async def _draw_block(
@@ -1799,7 +1947,10 @@ class Renderer:
             y = top + index * font.line_height
             shift = self._bracket_shift(line, font)
             units = self._justify_units(line)
-            widths = [emoji_width if is_emoji else font.font.getlength(unit) for unit, is_emoji in units]
+            widths = [
+                font.emote_width if is_emote(unit) else emoji_width if is_emoji else font.font.getlength(unit)
+                for unit, is_emoji in units
+            ]
             slack = width + shift - sum(widths)
             spaces = sum(1 for unit, _ in units if unit == " ")
             space_extra = min(slack / spaces, self.JUSTIFY_MAX_SPACE * font.cjk_width) if spaces and slack > 0 else 0
@@ -1840,7 +1991,7 @@ class Renderer:
             self._draw_sheet_edge(ctx, top + section.sheet_top)
 
     def _draw_hero(self, ctx: RenderContext, section: CoverSection, top: int) -> None:
-        """封面图。铺满图区的图下缘渐隐到色场，缩小居中的图四角裁圆并带投影。播放键压在图的正中，时长标在右下角"""
+        """封面图。铺满图区的图下缘渐隐到色场，缩小居中的图四角裁圆并带投影。视频封面的正中压播放键，时长标在右下角"""
         hero = section.hero
         left = (ctx.image.width - hero.width) // 2
         if hero.width < ctx.image.width:
@@ -1855,8 +2006,9 @@ class Renderer:
             fade = self.HERO_FADE_HEIGHT
             ctx.image.paste(hero, (left, y), self._fade_mask(hero.size, fade))
             chip_right, chip_bottom = ctx.left + ctx.content_width, y + hero.height - fade // 2
-        badge = self._play_badge(self.PLAY_BADGE_SIZE, self.PLAY_BADGE_FILL, True)
-        ctx.image.paste(badge, (left + (hero.width - badge.width) // 2, y + (hero.height - badge.height) // 2), badge)
+        if section.hero_is_video:
+            badge = self._play_badge(self.PLAY_BADGE_SIZE, self.PLAY_BADGE_FILL, True)
+            ctx.image.paste(badge, (left + (hero.width - badge.width) // 2, y + (hero.height - badge.height) // 2), badge)
         if section.duration_text:
             chip = self._duration_chip(section.duration_text)
             ctx.image.paste(chip, (chip_right - chip.width, chip_bottom - chip.height), chip)
@@ -1989,16 +2141,24 @@ class Renderer:
         await self._draw_ragged(ctx, text_x, text_top, section.lines, self.fontset.quote_font, self.TEXT_COLOR)
 
     async def _draw_reply(self, ctx: RenderContext, section: ReplySection, top: int) -> None:
-        """一条楼中楼。昵称一行，右端是点赞数，下面是回复的内容。左侧的竖线与上一条楼中楼的相连"""
-        name_font = self.fontset.reply_font
+        """一条楼中楼。昵称之后是回复时间，右端是点赞数，下面是回复的内容。左侧的竖线与上一条楼中楼的相连"""
+        name_font, time_font = self.fontset.reply_font, self.fontset.meta_font
         rule_x = ctx.left + self.COMMENT_AVATAR_SIZE + self.AVATAR_GAP
         name_top = top + self.REPLY_GAP
         rule_top = top - self.SECTION_SPACING if section.joins_previous else name_top
         ctx.draw.rectangle((rule_x, rule_top, rule_x + self.RULE_WIDTH - 1, top + section.height - 1), fill=ctx.tones.tint)
         text_x = rule_x + self.REPLY_TEXT_X
-        likes_left = await self._draw_likes(ctx, section.likes_text, name_top + self._glyph_middle(name_font))
-        name = self._ellipsize(section.name, likes_left - self.BYLINE_TIME_GAP - text_x, name_font)
+        middle = name_top + self._glyph_middle(name_font)
+        likes_left = await self._draw_likes(ctx, section.likes_text, middle)
+        available = likes_left - self.BYLINE_TIME_GAP - text_x
+        if section.time_text:
+            available -= time_font.get_text_width(section.time_text) + self.BYLINE_TIME_GAP
+        name = self._ellipsize(section.name, available, name_font)
         await self.text(ctx, (text_x, name_top), [name], name_font, self.QUOTE_COLOR)
+        if section.time_text:
+            time_x = round(text_x + self._measure(name, name_font)) + self.BYLINE_TIME_GAP
+            time_y = round(middle - self._glyph_middle(time_font))
+            await self.text(ctx, (time_x, time_y), [section.time_text], time_font, self.EXTRA_COLOR)
         text_top = name_top + name_font.line_height
         await self._draw_ragged(ctx, text_x, text_top, section.lines, self.fontset.quote_font, self.QUOTE_COLOR)
 

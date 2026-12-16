@@ -196,6 +196,8 @@ class HotComment:
     timestamp: int | None = None
     """发布时间戳, 秒"""
     replies: list["HotComment"] = field(default_factory=list)
+    emotes: dict[str, str] = field(default_factory=dict)
+    """文字里的平台表情，键是表情在文字里的写法，如 [doge]，值是表情图的地址"""
 
 
 @dataclass(repr=False, slots=True)
@@ -237,6 +239,8 @@ class ParseResult:
     """文章的统一有序结构；卡片与全文发送共同消费。"""
     comments: list[HotComment] = field(default_factory=list)
     """热门评论，只画在卡片末尾"""
+    emotes: dict[str, str] = field(default_factory=dict)
+    """标题和正文里的平台表情，键是表情在文字里的写法，如 [doge]，值是表情图的地址。卡片上画成图片"""
     _resource_id: str | None = field(init=False, repr=False)
     """资源 ID"""
 
@@ -412,3 +416,4 @@ class ParseResultKwargs(TypedDict, total=False):
     repost: ParseResult | None
     document: "RichDocument | None"
     comments: list[HotComment]
+    emotes: dict[str, str]
