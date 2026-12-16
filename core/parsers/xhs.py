@@ -11,6 +11,17 @@ from ..cookie import CookieJar
 from ..download import Downloader
 from .base import BaseParser, ParseException, Platform, handle
 
+WATERMARKED_IMAGE = re.compile(r"^https?://[^/]+\.xhscdn\.com/\d{12}/[0-9a-f]{32}/(?P<file_id>[^!?#]+)")
+"""笔记页给出的图片地址形如 sns-webpic-qc.xhscdn.com/时间/签名/文件ID!样式，部分样式带水印"""
+CLEAN_IMAGE_URL = "https://sns-na-i1.xhscdn.com/{file_id}?imageView2/format/jpg/q/90"
+"""按文件 ID 直接取原图并转成 JPG，不带水印"""
+
+
+def clean_image_url(url: str) -> str:
+    """换成无水印地址，取不到文件 ID 时原样返回"""
+    matched = WATERMARKED_IMAGE.match(url)
+    return CLEAN_IMAGE_URL.format(file_id=matched.group("file_id")) if matched else url
+
 
 class XHSParser(BaseParser):
     # 平台信息
@@ -112,7 +123,7 @@ class XHSParser(BaseParser):
 
             @property
             def image_urls(self) -> list[str]:
-                return [item.urlDefault for item in self.imageList]
+                return [clean_image_url(item.urlDefault) for item in self.imageList]
 
             @property
             def video_url(self) -> str | None:
@@ -180,7 +191,7 @@ class XHSParser(BaseParser):
 
             @property
             def image_urls(self) -> list[str]:
-                return [item.url for item in self.imageList]
+                return [clean_image_url(item.url) for item in self.imageList]
 
             @property
             def video_url(self) -> str | None:
