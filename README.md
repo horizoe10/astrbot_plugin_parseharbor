@@ -6,7 +6,7 @@
 
 **一条链接，整篇内容 · AstrBot 多平台链接解析插件**
 
-<img src="https://img.shields.io/badge/version-1.1.0-7c3aed?style=for-the-badge" alt="version" />
+<img src="https://img.shields.io/badge/version-1.2.0-7c3aed?style=for-the-badge" alt="version" />
 <img src="https://img.shields.io/badge/AstrBot-3.4%2B-f97316?style=for-the-badge" alt="AstrBot" />
 <img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-20-0d9488?style=for-the-badge" alt="platforms" />
 <img src="https://img.shields.io/badge/License-MIT-16a34a?style=for-the-badge" alt="license" />
