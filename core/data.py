@@ -186,6 +186,19 @@ class Author:
 
 
 @dataclass(repr=False, slots=True)
+class HotComment:
+    """卡片末尾的一条热门评论，replies 是它下面的楼中楼"""
+
+    author: Author
+    text: str
+    likes: int | None = None
+    """点赞数，平台不提供时为空"""
+    timestamp: int | None = None
+    """发布时间戳, 秒"""
+    replies: list["HotComment"] = field(default_factory=list)
+
+
+@dataclass(repr=False, slots=True)
 class SendGroup:
     """通用发送分组。sender 按分组顺序执行，但不理解平台语义。"""
 
@@ -222,6 +235,8 @@ class ParseResult:
     """渲染图片"""
     document: "RichDocument | None" = None
     """文章的统一有序结构；卡片与全文发送共同消费。"""
+    comments: list[HotComment] = field(default_factory=list)
+    """热门评论，只画在卡片末尾"""
     _resource_id: str | None = field(init=False, repr=False)
     """资源 ID"""
 
@@ -250,6 +265,11 @@ class ParseResult:
     @property
     def video_contents(self) -> list[VideoContent]:
         return [cont for cont in self.contents if isinstance(cont, VideoContent)]
+
+    @property
+    def is_video(self) -> bool:
+        """以视频为主的内容。文章按正文结构排版，正文里嵌的视频不算"""
+        return self.document is None and bool(self.video_contents)
 
     @property
     def img_contents(self) -> list[ImageContent]:
@@ -391,3 +411,4 @@ class ParseResultKwargs(TypedDict, total=False):
     extra: dict[str, Any]
     repost: ParseResult | None
     document: "RichDocument | None"
+    comments: list[HotComment]

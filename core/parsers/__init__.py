@@ -9,6 +9,7 @@ from .ncm import NCMParser
 from .nga import NGAParser
 from .qzone import QZoneParser
 from .shipinhao import ShipinhaoParser
+from .tieba import TiebaParser
 from .tiktok import TikTokParser
 from .twitter import TwitterParser
 from .weibo import WeiBoParser
@@ -30,6 +31,7 @@ __all__ = [
     "NCMParser",
     "NGAParser",
     "QZoneParser",
+    "TiebaParser",
     "TikTokParser",
     "TwitterParser",
     "WeiBoParser",

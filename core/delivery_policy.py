@@ -16,6 +16,8 @@ class DeliveryPolicy:
     send_text: bool
     send_media: bool
     merge_images: bool
+    skip_card_for_video: bool
+    """视频内容直接发视频，不发卡片。卡片和媒体都开着时才生效"""
     rendered_image_max_bytes: int
     compress_video: bool
     video_max_bytes: int
@@ -49,6 +51,7 @@ class DeliveryPolicyResolver:
             send_text=send_text,
             send_media=send_media,
             merge_images=bool(send_media and item.merge_images),
+            skip_card_for_video=bool(send_card and send_media and item.skip_card_for_video),
             rendered_image_max_bytes=self.config.rendered_image_max_bytes,
             compress_video=bool(send_media and self.config.media.video_compress_enabled),
             video_max_bytes=self.config.video_compress_max_bytes,

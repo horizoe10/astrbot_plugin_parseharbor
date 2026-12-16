@@ -184,6 +184,7 @@ class ParserItem(ConfigNode):
     send_text: bool
     send_media: bool
     merge_images: bool
+    skip_card_for_video: bool
 
     @property
     def name(self) -> str:
@@ -204,6 +205,7 @@ class ParserConfig(ConfigNodeContainer):
     twitter: ParserItem
     weibo: ParserItem
     xiaoheihe: ParserItem
+    tieba: ParserItem
     zhihu: ParserItem
     xhs: ParserItem
     youtube: ParserItem
@@ -235,6 +237,7 @@ class TriggerConfig(ConfigNode):
 class DeliveryConfig(ConfigNode):
     media_card_enabled: bool
     skip_images_in_card: bool
+    card_hot_comments: bool
     rendered_image_max_size_mib: int
     forward_threshold: int
     audio_to_file: bool
@@ -400,7 +403,7 @@ class PluginConfig(ConfigNode):
         for node in nodes:
             if not isinstance(node, MutableMapping):
                 continue
-            for key, value in {"send_card": True, "merge_images": False}.items():
+            for key, value in {"send_card": True, "merge_images": False, "skip_card_for_video": False}.items():
                 if key not in node:
                     node[key] = value
                     changed = True

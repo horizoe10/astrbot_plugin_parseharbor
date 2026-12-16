@@ -1,6 +1,7 @@
+from datetime import datetime
 from re import Match, sub
 from time import time
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import msgspec
 from aiohttp import ClientError
@@ -9,7 +10,7 @@ from msgspec import Struct
 
 from ..config import PluginConfig
 from ..cookie import CookieJar
-from ..data import MediaContent
+from ..data import HotComment, MediaContent
 from ..document import (
     DividerBlock,
     HeadingBlock,
@@ -342,7 +343,43 @@ class WeiBoParser(BaseParser):
 
         weibo_data = msgspec.json.decode(raw_body, type=WeiboResponse).data
 
-        return self.build_weibo_data(weibo_data)
+        result = self.build_weibo_data(weibo_data)
+        result.comments = await self.hot_comments(
+            lambda: self._fetch_hot_comments(weibo_data.id, headers), video=result.is_video
+        )
+        return result
+
+    async def _fetch_hot_comments(self, status_id: str | int | None, headers: dict[str, str]) -> list[HotComment]:
+        """m.weibo.cn 的热门评论流，每条评论自带最前面的几条楼中楼"""
+        params = {"id": str(status_id), "mid": str(status_id), "max_id_type": "0"}
+        url = "https://m.weibo.cn/comments/hotflow"
+        async with self.session.get(url, params=params, headers=headers, allow_redirects=False) as resp:
+            payload = msgspec.json.decode(await resp.read())
+        # 还没有评论的微博不带 data
+        items = (payload.get("data") or {}).get("data") or []
+        return [self._build_comment(item, with_avatar=True) for item in items]
+
+    def _build_comment(self, item: dict[str, Any], *, with_avatar: bool) -> HotComment:
+        """热门评论流里的一条评论。楼中楼只显示昵称，不下载头像"""
+        soup = BeautifulSoup(item["text"], "html.parser")
+        for image in soup.find_all("img"):
+            # 表情是图片，对应的文字写在 alt 里
+            image.replace_with(image.get("alt") or "")
+        for line_break in soup.find_all("br"):
+            line_break.replace_with("\n")
+        text = soup.get_text()
+        if item.get("pic"):
+            text = f"{text} [图片]".strip()
+        user = item["user"]
+        created_at = datetime.strptime(item["created_at"], "%a %b %d %H:%M:%S %z %Y")
+        return HotComment(
+            author=self.create_author(user["screen_name"], user.get("profile_image_url") if with_avatar else None),
+            text=text,
+            likes=item.get("like_count"),
+            timestamp=int(created_at.timestamp()),
+            # 没有楼中楼时这个字段是 false
+            replies=[self._build_comment(sub_item, with_avatar=False) for sub_item in item.get("comments") or []],
+        )
 
     def build_weibo_data(self, data: "WeiboData"):
         contents = []
@@ -453,6 +490,8 @@ class WeiboData(Struct):
     created_at: str
     """发布时间 格式: `Thu Oct 02 14:39:33 +0800 2025`"""
 
+    id: str | int | None = None
+    """数字编号，取评论时用"""
     status_title: str | None = None
     pics: list[Pic] | None = None
     page_info: PageInfo | None = None

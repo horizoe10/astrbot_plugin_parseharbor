@@ -1,7 +1,7 @@
 """Parser 基类定义"""
 
 from abc import ABC
-from asyncio import Task, TimeoutError, sleep
+from asyncio import Task, TimeoutError, sleep, wait_for
 from collections.abc import Callable, Coroutine
 from pathlib import Path
 from re import Match, Pattern, compile
@@ -11,6 +11,8 @@ import msgspec
 from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 from typing_extensions import Unpack
 
+from astrbot.api import logger
+
 from ..config import ParserItem, PluginConfig
 from ..constants import ANDROID_HEADER, COMMON_HEADER, IOS_HEADER
 from ..data import (
@@ -19,6 +21,7 @@ from ..data import (
     DynamicContent,
     FileContent,
     GraphicsContent,
+    HotComment,
     ImageContent,
     LazyDownload,
     ParseResult,
@@ -34,6 +37,13 @@ HandlerFunc = Callable[[T, Match[str]], Coroutine[Any, Any, ParseResult]]
 KeyPatterns = list[tuple[str, Pattern[str]]]
 
 _KEY_PATTERNS = "_key_patterns"
+
+HOT_COMMENT_LIMIT = 3
+"""卡片末尾最多放几条热门评论"""
+COMMENT_REPLY_LIMIT = 2
+"""每条热门评论最多带几条楼中楼"""
+COMMENT_TIMEOUT = 8
+"""取热门评论最多等待的秒数"""
 
 
 def classify_http_status(status: int) -> str:
@@ -203,6 +213,31 @@ class BaseParser:
     def result(cls, **kwargs: Unpack[ParseResultKwargs]) -> ParseResult:
         """构建解析结果"""
         return ParseResult(platform=cls.platform, **kwargs)
+
+    async def hot_comments(
+        self, fetch: Callable[[], Coroutine[Any, Any, list[HotComment]]], *, video: bool = False
+    ) -> list[HotComment]:
+        """取卡片末尾的热门评论，条数和楼中楼数量裁到上限。
+
+        评论只画在卡片上，卡片或热门评论的开关关着时不发请求。video 表示这条内容以视频为主，
+        平台开了“有视频时不发卡片”时同样不发请求。
+        评论是附加内容，请求失败或超时时返回空列表，解析照常完成。
+        """
+        delivery = self.cfg.delivery
+        parser_cfg: ParserItem = getattr(self.cfg.parser, self.platform.name)
+        sends_card = delivery.media_card_enabled and parser_cfg.send_card
+        video_replaces_card = video and parser_cfg.send_media and parser_cfg.skip_card_for_video
+        if not (sends_card and delivery.card_hot_comments) or video_replaces_card:
+            return []
+        try:
+            comments = await wait_for(fetch(), COMMENT_TIMEOUT)
+        except Exception as exc:
+            logger.debug(f"[{self.platform.name}] 热门评论获取失败: {exc!r}")
+            return []
+        comments = comments[:HOT_COMMENT_LIMIT]
+        for comment in comments:
+            del comment.replies[COMMENT_REPLY_LIMIT:]
+        return comments
 
     async def get_redirect_url(
         self,

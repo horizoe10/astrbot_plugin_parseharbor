@@ -1,10 +1,11 @@
 import asyncio
 import re
 from re import Match
-from typing import ClassVar
+from typing import Any, ClassVar
 from urllib.parse import urlparse
 
 from bilibili_api import request_settings, select_client
+from bilibili_api.comment import CommentResourceType, OrderType, get_comments
 from bilibili_api.exceptions import (
     ArgsException,
     NetworkException,
@@ -17,7 +18,7 @@ from msgspec import convert
 from astrbot.api import logger
 
 from ...config import PluginConfig
-from ...data import ImageContent, MediaContent, Platform, LazyDownload
+from ...data import HotComment, ImageContent, MediaContent, Platform, LazyDownload
 from ...document import ImageBlock, ParagraphBlock, RichDocument, TextInline
 from ...exception import DownloadException, DurationLimitException
 from ..base import (
@@ -387,6 +388,7 @@ class BilibiliParser(BaseParser):
             author=author,
             contents=[video_content],
             extra={"info": ai_summary},
+            comments=await self._hot_comments(video.get_aid(), CommentResourceType.VIDEO.value, video=True),
         )
 
     async def parse_dynamic(self, dynamic_id: int):
@@ -416,12 +418,14 @@ class BilibiliParser(BaseParser):
             )
             contents.append(ImageContent(img_task))
 
+        basic = dynamic_info.basic or {}
         return self.result(
             title=dynamic_info.title,
             text=dynamic_info.text,
             timestamp=dynamic_info.timestamp,
             author=author,
             contents=contents,
+            comments=await self._hot_comments(basic.get("comment_id_str"), basic.get("comment_type")),
         )
 
     async def parse_opus(self, opus_id: int):
@@ -500,6 +504,7 @@ class BilibiliParser(BaseParser):
                 current_text += node.text
         if current_text.strip():
             document.blocks.append(ParagraphBlock([TextInline(current_text.strip())]))
+        basic = opus_info["item"].get("basic") or {}
         return self.result(
             title=opus_data.title,
             author=author,
@@ -507,6 +512,35 @@ class BilibiliParser(BaseParser):
             contents=contents,
             text=current_text.strip(),
             document=document,
+            comments=await self._hot_comments(basic.get("comment_id_str"), basic.get("comment_type")),
+        )
+
+    async def _hot_comments(self, oid: int | str | None, type_: int | None, *, video: bool = False) -> list[HotComment]:
+        """按热度取评论区最前面的几条。
+
+        oid 和 type_ 是评论区的编号和类型。视频的评论区编号是 av 号，动态和专栏的写在详情的 basic 里。
+        video 表示这是视频稿件，平台设置成直接发视频时不取评论。
+        """
+
+        async def fetch() -> list[HotComment]:
+            credential = await self.login.credential
+            data = await get_comments(int(oid), CommentResourceType(type_), 1, OrderType.LIKE, credential)
+            return [self._build_comment(reply, with_avatar=True) for reply in data.get("replies") or []]
+
+        return await self.hot_comments(fetch, video=video)
+
+    def _build_comment(self, reply: dict[str, Any], *, with_avatar: bool) -> HotComment:
+        """评论接口返回的一条评论。楼中楼只显示昵称，不下载头像"""
+        member, content = reply["member"], reply["content"]
+        text = content["message"]
+        if content.get("pictures"):
+            text = f"{text} [图片]".strip()
+        return HotComment(
+            author=self.create_author(member["uname"], member["avatar"] if with_avatar else None),
+            text=text,
+            likes=reply.get("like"),
+            timestamp=reply.get("ctime"),
+            replies=[self._build_comment(sub, with_avatar=False) for sub in reply.get("replies") or []],
         )
 
     async def parse_live(self, room_id: int):

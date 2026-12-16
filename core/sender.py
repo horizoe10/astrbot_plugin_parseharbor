@@ -35,7 +35,7 @@ class DeliveryReport:
 
 
 class MessageSender:
-    """先发送卡片，再按原顺序独立选择正文和媒体。"""
+    """先发送卡片，再按原顺序独立选择正文和媒体。视频内容可以按平台设置直接发视频，不发卡片。"""
 
     def __init__(self, config: PluginConfig, renderer: Renderer):
         self.cfg = config
@@ -248,7 +248,9 @@ class MessageSender:
     async def send_parse_result(self, event: AstrMessageEvent, result: ParseResult, policy: DeliveryPolicy | None = None) -> DeliveryReport:
         policy = policy or self.policy_resolver.resolve(result.platform.name)
         report = DeliveryReport()
-        card_sent = await self._send_card_phase(event, result, policy, report)
+        # 开了“有视频时不发卡片”的视频内容先不发卡片，等确认视频能发出再决定。
+        card_deferred = policy.skip_card_for_video and result.is_video
+        card_sent = not card_deferred and await self._send_card_phase(event, result, policy, report)
         # 卡片完整发出后，卡片里已经完整显示的静态图不再单独发送；卡片失败时照常全部发送。
         images_in_card: set[int] = set()
         if card_sent and self.cfg.delivery.skip_images_in_card:
@@ -264,6 +266,9 @@ class MessageSender:
                     segments.insert(0, Plain(result.text))
                 if policy.send_text and not segments and result.extra.get("info"):
                     segments = [Plain(str(result.extra["info"]))]
+                if card_deferred and not any(isinstance(segment, Video) for segment in segments):
+                    # 视频下载失败或超出限制，没有视频可发，补发卡片。
+                    await self._send_card_phase(event, result, policy, report)
                 if not segments and not report.card_pages_sent and not report.failed:
                     report.failed = True
                     await event.send(event.plain_result(

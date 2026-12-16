@@ -12,7 +12,7 @@ from curl_cffi import requests as curl_requests
 from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 from ..config import PluginConfig
-from ..data import MediaContent, Platform, SendGroup, TextContent, VideoContent
+from ..data import HotComment, MediaContent, Platform, SendGroup, TextContent, VideoContent
 from ..document import HeadingBlock, ImageBlock, LinkInline, ParagraphBlock, RichDocument, TextInline
 from ..download import Downloader
 from ..exception import ParseException
@@ -273,6 +273,7 @@ class XiaoheiheParser(BaseParser):
             contents=contents,
             send_groups=send_groups,
             document=document,
+            comments=await self.hot_comments(lambda: self._fetch_hot_comments(link_id, request_ctx)),
             extra={
                 "info": "，".join(info_parts) if info_parts else None,
                 "body_image_urls": image_urls,
@@ -416,8 +417,9 @@ class XiaoheiheParser(BaseParser):
         return result if isinstance(result, dict) else {}
 
     async def _fetch_link_tree(
-        self, link_id: str, request_ctx: dict[str, str]
+        self, link_id: str, request_ctx: dict[str, str], **overrides: str
     ) -> dict[str, Any]:
+        """帖子详情。默认只带楼主自己的评论，overrides 用来换成别的评论筛选和排序"""
         sig = self._sign_path("/bbs/app/link/tree")
         params = {
             "os_type": "web",
@@ -433,6 +435,7 @@ class XiaoheiheParser(BaseParser):
             "device_id": request_ctx.get("device_id", ""),
             "link_id": link_id,
             "owner_only": "1",
+            **overrides,
             **sig,
         }
 
@@ -450,6 +453,41 @@ class XiaoheiheParser(BaseParser):
         if not isinstance(result, dict):
             raise ParseException("小黑盒 link/tree 结果为空")
         return result
+
+    async def _fetch_hot_comments(self, link_id: str, request_ctx: dict[str, str]) -> list[HotComment]:
+        """按热度取帖子的评论。每一楼是一组，第一条是评论，后面跟着楼中楼。楼主置顶的评论不算热门"""
+        payload = await self._fetch_link_tree(
+            link_id, request_ctx, owner_only="0", sort_filter="hot", limit="10", page="1", is_first="1", index="1"
+        )
+        comments: list[HotComment] = []
+        for floor in payload.get("comments") or []:
+            thread = floor.get("comment") or []
+            if not thread or thread[0].get("top_comment"):
+                continue
+            floor_owner, *children = thread
+            comment = self._build_comment(floor_owner, floor_owner)
+            comment.replies = [self._build_comment(child, floor_owner) for child in children]
+            comments.append(comment)
+        return comments
+
+    def _build_comment(self, item: dict[str, Any], floor_owner: dict[str, Any]) -> HotComment:
+        """一条评论或楼中楼。楼中楼只显示昵称，回复的不是层主时在开头写明回复的是谁"""
+        user = item.get("user") or {}
+        owner_name = (floor_owner.get("user") or {}).get("username")
+        text = self._strip_tags(str(item.get("text") or ""))
+        if item.get("imgs"):
+            text = f"{text} [图片]".strip()
+        is_floor_owner = item is floor_owner
+        replied_name = (item.get("replyuser") or {}).get("username")
+        if not is_floor_owner and replied_name and replied_name != owner_name:
+            text = f"回复 @{replied_name}：{text}"
+        avatar = str(user.get("avatar") or "") or None
+        return HotComment(
+            author=self.create_author(self._clean_text(str(user.get("username") or "")), avatar if is_floor_owner else None),
+            text=text,
+            likes=item.get("up"),
+            timestamp=item.get("create_at"),
+        )
 
     def _extract_link(self, payload: dict[str, Any]) -> dict[str, Any]:
         link = payload.get("link")

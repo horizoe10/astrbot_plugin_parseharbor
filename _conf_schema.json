@@ -137,6 +137,15 @@
                     "media_card_enabled": true
                 }
             },
+            "card_hot_comments": {
+                "description": "卡片末尾显示热门评论",
+                "hint": "开启后，卡片末尾附上最热门的三条评论，带点赞数和发布时间，每条评论最多带两条楼中楼。目前支持 B站、微博、小黑盒和百度贴吧。评论取不到时卡片照常发送。",
+                "type": "bool",
+                "default": true,
+                "condition": {
+                    "media_card_enabled": true
+                }
+            },
             "rendered_image_max_size_mib": {
                 "description": "卡片图片最大大小（MiB）",
                 "hint": "卡片、合成图和 GIF 单张的大小上限，按实际文件大小计算。卡片内容过长时会自动分成多页。",
@@ -345,6 +354,7 @@
                 "send_text": true,
                 "send_media": true,
                 "merge_images": false,
+                "skip_card_for_video": false,
                 "block_pcdn": false
             },
             {
@@ -355,7 +365,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "kuaishou",
@@ -365,7 +376,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "qzone",
@@ -380,7 +392,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "shipinhao",
@@ -390,7 +403,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "weibo",
@@ -400,7 +414,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "xhs",
@@ -410,7 +425,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "xiaoheihe",
@@ -423,6 +439,7 @@
                 "send_text": true,
                 "send_media": true,
                 "merge_images": false,
+                "skip_card_for_video": false,
                 "use_original_image": true,
                 "mixed_layout": true
             },
@@ -434,7 +451,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "tiktok",
@@ -444,7 +462,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "youtube",
@@ -454,7 +473,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "instagram",
@@ -464,7 +484,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "twitter",
@@ -474,7 +495,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "acfun",
@@ -484,7 +506,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "ncm",
@@ -494,7 +517,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "nga",
@@ -504,7 +528,18 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
+            },
+            {
+                "__template_key": "tieba",
+                "enable": true,
+                "use_proxy": false,
+                "send_card": true,
+                "send_text": true,
+                "send_media": true,
+                "merge_images": false,
+                "skip_card_for_video": false
             },
             {
                 "__template_key": "allcpp",
@@ -512,6 +547,7 @@
                 "send_text": true,
                 "send_media": true,
                 "merge_images": false,
+                "skip_card_for_video": false,
                 "enable": true,
                 "use_proxy": false,
                 "cookies": "",
@@ -524,6 +560,7 @@
                 "send_text": true,
                 "send_media": true,
                 "merge_images": false,
+                "skip_card_for_video": false,
                 "enable": false,
                 "use_proxy": false,
                 "metube_url": "http://127.0.0.1:8081",
@@ -541,7 +578,8 @@
                 "send_card": true,
                 "send_text": true,
                 "send_media": true,
-                "merge_images": false
+                "merge_images": false,
+                "skip_card_for_video": false
             }
         ],
         "templates": {
@@ -588,6 +626,17 @@
                         "default": false,
                         "condition": {
                             "enable": true,
+                            "send_media": true
+                        }
+                    },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
                             "send_media": true
                         }
                     },
@@ -719,6 +768,17 @@
                             "send_media": true
                         }
                     },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
+                            "send_media": true
+                        }
+                    },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
@@ -785,6 +845,17 @@
                             "send_media": true
                         }
                     },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
+                            "send_media": true
+                        }
+                    },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
@@ -848,6 +919,17 @@
                         "default": false,
                         "condition": {
                             "enable": true,
+                            "send_media": true
+                        }
+                    },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
                             "send_media": true
                         }
                     },
@@ -978,6 +1060,17 @@
                             "send_media": true
                         }
                     },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
+                            "send_media": true
+                        }
+                    },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
@@ -1041,6 +1134,17 @@
                         "default": false,
                         "condition": {
                             "enable": true,
+                            "send_media": true
+                        }
+                    },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
                             "send_media": true
                         }
                     },
@@ -1110,6 +1214,17 @@
                             "send_media": true
                         }
                     },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
+                            "send_media": true
+                        }
+                    },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
@@ -1173,6 +1288,17 @@
                         "default": false,
                         "condition": {
                             "enable": true,
+                            "send_media": true
+                        }
+                    },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
                             "send_media": true
                         }
                     },
@@ -1283,6 +1409,17 @@
                             "send_media": true
                         }
                     },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
+                            "send_media": true
+                        }
+                    },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
@@ -1346,6 +1483,17 @@
                         "default": false,
                         "condition": {
                             "enable": true,
+                            "send_media": true
+                        }
+                    },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
                             "send_media": true
                         }
                     },
@@ -1415,6 +1563,17 @@
                             "send_media": true
                         }
                     },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
+                            "send_media": true
+                        }
+                    },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
@@ -1478,6 +1637,17 @@
                         "default": false,
                         "condition": {
                             "enable": true,
+                            "send_media": true
+                        }
+                    },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
                             "send_media": true
                         }
                     },
@@ -1547,6 +1717,17 @@
                             "send_media": true
                         }
                     },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
+                            "send_media": true
+                        }
+                    },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
@@ -1610,6 +1791,17 @@
                         "default": false,
                         "condition": {
                             "enable": true,
+                            "send_media": true
+                        }
+                    },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
                             "send_media": true
                         }
                     },
@@ -1679,6 +1871,17 @@
                             "send_media": true
                         }
                     },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
+                            "send_media": true
+                        }
+                    },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
@@ -1745,6 +1948,17 @@
                             "send_media": true
                         }
                     },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
+                            "send_media": true
+                        }
+                    },
                     "use_proxy": {
                         "description": "使用代理",
                         "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
@@ -1759,6 +1973,74 @@
                         "hint": "选填。从浏览器复制该平台的整段 Cookie（形如 a=1; b=2）。需要登录、高画质或容易被风控的内容建议填写；留空则以游客身份访问。",
                         "type": "text",
                         "default": "",
+                        "condition": {
+                            "enable": true
+                        }
+                    }
+                }
+            },
+            "tieba": {
+                "name": "百度贴吧解析器",
+                "items": {
+                    "enable": {
+                        "description": "启用",
+                        "hint": "关闭后不解析该平台的链接，其余选项会收起，设置仍会保留。",
+                        "type": "bool",
+                        "default": true
+                    },
+                    "send_card": {
+                        "description": "发送卡片",
+                        "hint": "生成包含标题、作者、正文和配图的图片卡片，内容较长时自动分页。受全局“启用媒体卡片”控制。与正文或媒体同时开启时，先发送卡片。",
+                        "type": "bool",
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
+                    },
+                    "send_text": {
+                        "description": "单独发送正文",
+                        "hint": "把正文和图片说明作为文字消息发送。只想在卡片里看正文时，关闭本项并保留“发送卡片”。",
+                        "type": "bool",
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
+                    },
+                    "send_media": {
+                        "description": "发送媒体",
+                        "hint": "发送原图、视频、音频和文件，与“单独发送正文”互不影响。关闭后不再下载这些媒体。",
+                        "type": "bool",
+                        "default": true,
+                        "condition": {
+                            "enable": true
+                        }
+                    },
+                    "merge_images": {
+                        "description": "合并图片",
+                        "hint": "把连续的多张静态图片拼成一张发送，可用 /拆图 取回原图；文字、视频和动图会断开拼接。仅在“发送媒体”开启时生效。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_media": true
+                        }
+                    },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
+                            "send_media": true
+                        }
+                    },
+                    "use_proxy": {
+                        "description": "使用代理",
+                        "hint": "通过全局“代理地址”访问该平台；未填写代理地址时此项无效。",
+                        "type": "bool",
+                        "default": false,
                         "condition": {
                             "enable": true
                         }
@@ -1808,6 +2090,17 @@
                         "default": false,
                         "condition": {
                             "enable": true,
+                            "send_media": true
+                        }
+                    },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
                             "send_media": true
                         }
                     },
@@ -1892,6 +2185,17 @@
                         "default": false,
                         "condition": {
                             "enable": true,
+                            "send_media": true
+                        }
+                    },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
                             "send_media": true
                         }
                     },
@@ -2054,6 +2358,17 @@
                         "default": false,
                         "condition": {
                             "enable": true,
+                            "send_media": true
+                        }
+                    },
+                    "skip_card_for_video": {
+                        "description": "有视频时不发卡片",
+                        "hint": "开启后，解析到视频时直接发送视频，不再发送卡片。图文、动态和文章照常发送卡片，视频下载失败或超出限制时也会补发卡片。需要同时开启“发送卡片”和“发送媒体”。",
+                        "type": "bool",
+                        "default": false,
+                        "condition": {
+                            "enable": true,
+                            "send_card": true,
                             "send_media": true
                         }
                     },
